@@ -7,11 +7,21 @@
   addEventListener('error', e => showMsg(C.text.viewerError + '\n(' + (e.message || '오류') + ')'));
   addEventListener('unhandledrejection', e => showMsg(C.text.viewerError + '\n(' + (e.reason?.message || e.reason || '오류') + ')'));
 
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  async function withRetry(fn) {  // 실패하면 0.8s, 1.6s, 3.2s … 간격으로 다시 시도 (config.js 의 retry)
+    for (let i = 0; ; i++) {
+      try { return await fn(); }
+      catch (e) { if (i >= C.retry.max) throw e; await sleep(C.retry.baseMs * 2 ** i); }
+    }
+  }
+
   (async () => {
     try {
-      const res = await fetch(C.dataUrl, { cache: 'no-store' });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      start(await res.json());
+      start(await withRetry(async () => {
+        const res = await fetch(C.dataUrl + '?v=' + C.version, { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      }));
     } catch (err) { showMsg(C.text.loadError + '\n(' + (err.message || '오류') + ')', true); }
   })();
 
@@ -22,12 +32,15 @@
     const QS = new URLSearchParams(location.search);
     const jong = n => { const c = n.trim().slice(-1).charCodeAt(0) - 0xAC00; return c >= 0 && c < 11172 ? c % 28 : -1; };
     const josa = (n, pair) => { const j = jong(n), [a, b] = pair.split('/'); return j > 0 && !(pair === '으로/로' && j === 8) ? a : b; };
-    const NAME = { ko: QS.get('name') || BOOK.child.ko, en: QS.get('en') || BOOK.child.en };
-    NAME.call = QS.get('call') || (jong(NAME.ko) > 0 ? NAME.ko + '이' : NAME.ko);
+    const NAME = {};
+    function setName(ko, en, call) { Object.assign(NAME, { ko, en, call: call || (jong(ko) > 0 ? ko + '이' : ko) }); }
+    setName(QS.get('name') || C.store.get('nameKo') || BOOK.child.ko, QS.get('en') || C.store.get('nameEn') || BOOK.child.en, QS.get('call'));
     const fill = (t, lang) => !t ? '' : t.replace(/\{n(?::([^}]+))?\}/g, (_, j) =>
       lang === 'ko' ? NAME.call + (j ? josa(NAME.call, j) : '') : NAME.en);
 
-    const PAGES = BOOK.pages.map(p => ({ ...p, ko: fill(p.ko, 'ko'), en: fill(p.en, 'en') }));
+    const PAGES = BOOK.pages.map(p => ({ ...p }));
+    const personalize = () => PAGES.forEach((p, i) => { p.ko = fill(BOOK.pages[i].ko, 'ko'); p.en = fill(BOOK.pages[i].en, 'en'); });
+    personalize();
     const PAGE_BY_ID = Object.fromEntries(PAGES.map(p => [p.id, p]));
     const SPREAD_BY_ID = Object.fromEntries(spreads.map(s => [s.id, s]));
     const STORY = PAGES.filter(p => p.type === 'story');
@@ -35,8 +48,9 @@
 
     /* ===== 2. 상태 ===== */
     const sr = $('sr'), prev = $('prev'), next = $('next');
-    let curId = PAGES[0].id, mode = C.defaultLang, showUI = true, W = 0, H = 0, DPR = 1, SAFE = [0, 0];
-    let LO = null, SCREENS = [], cur = 0, busy = false, drag = null, moved = false, down = false, pending = [], GM;
+    const savedPage = C.store.get('page'), savedLang = C.store.get('lang');
+    let curId = PAGE_BY_ID[savedPage] ? savedPage : PAGES[0].id, mode = UI.labels[savedLang] ? savedLang : C.defaultLang, showUI = true, W = 0, H = 0, DPR = 1, SAFE = [0, 0];
+    let LO = null, SCREENS = [], cur = 0, busy = false, drag = null, moved = false, down = false, pending = [], GM, stale = false, introOff = false;
     const IMGS = {}, texCache = new Map();
     const pageText = p => p[mode];
 
@@ -151,6 +165,7 @@
     }
     function drawGameScreen(ctx, page) {
       game().drawStaticBoard(ctx);
+      if (introOff) return;  // 첫 터치 후엔 안내 글자 카드를 치워서 몬스터를 가리지 않게
       const cw = Math.min(W, C.game.textMaxW);
       drawPageText(ctx, page, { x: (W - cw) / 2, y: 0, w: cw, h: H });
     }
@@ -228,7 +243,7 @@
       if (glOK) gl.deleteTexture(o.t);
       texCache.delete(si);
     }
-    function clearTex() { [...texCache.keys()].forEach(dropTex); }
+    function clearTex() { [...texCache.keys()].forEach(dropTex); stale = false; }
     function tex(si) {
       si = Math.max(0, Math.min(SCREENS.length - 1, si));
       if (texCache.has(si)) return texCache.get(si);
@@ -238,7 +253,7 @@
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
         [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]
           .forEach(a => gl.texParameteri(gl.TEXTURE_2D, a[0], a[1]));
-        t = { t: x };
+        t = { t: x, c };
       }
       texCache.set(si, t);
       while (texCache.size > C.turn.cache) dropTex(texCache.keys().next().value);
@@ -285,7 +300,10 @@
 
     /* ===== 7. 컨트롤러 (정착 · 넘김 · 드래그 · 언어 · 리사이즈) ===== */
     function settle() {
+      if (stale) clearTex();
       const s = SCREENS[cur], p0 = PAGE_BY_ID[s.ids[0]]; curId = p0.id;
+      C.store.set('page', cur === SCREENS.length - 1 ? PAGES[0].id : curId);  // 끝까지 읽었으면 다음엔 표지부터
+      prefetch();
       $('label').textContent = pageLabel(s);
       $('bar').firstElementChild.style.width = (SCREENS.length > 1 ? cur / (SCREENS.length - 1) * 100 : 0) + '%';
       app.classList.toggle('is-cover', p0.type === 'cover'); app.classList.remove('busy');
@@ -293,7 +311,18 @@
       if (!msg.dataset.err) msg.style.display = 'none';
       sr.textContent = s.ids.map(i => pageText(PAGE_BY_ID[i])).join('\n');
       p0.type === 'game' ? enterGame() : leaveGame();
-      renderStatic();
+      renderStatic(); tint(); speakIfNew();
+    }
+    /* 브라우저 상태바/도구막대 영역(페이지가 못 그리는 곳)을 현재 그림의 위·아래 가장자리 색으로 맞춤 */
+    const probe = document.createElement('canvas'); probe.width = probe.height = 1;
+    function tint() {
+      try {
+        const c = tex(cur).c, h = Math.max(1, Math.round(c.height * C.layout.edgeSample)), x = probe.getContext('2d', { willReadFrequently: true });
+        const avg = y => { x.drawImage(c, 0, y, c.width, h, 0, 0, 1, 1); const d = x.getImageData(0, 0, 1, 1).data; return `rgb(${d[0]},${d[1]},${d[2]})`; };
+        const top = avg(0), bottom = avg(c.height - h);
+        document.documentElement.style.background = document.body.style.background = `linear-gradient(${top} 50%,${bottom} 50%)`;
+        document.querySelector('meta[name=theme-color]').content = top;
+      } catch (_) {}
     }
     function anim(T, from, to, done) {
       if (matchMedia('(prefers-reduced-motion: reduce)').matches || from === to) { renderT(T, to); done(); return; }
@@ -305,6 +334,7 @@
       })(t0);
     }
     function beginTurn(to) {  // 넘김/드래그 공통 준비
+      if (stale) clearTex();
       if (GM?.isLive()) leaveGame();
       if (to > cur && SCREENS[to].kind === 'game') GM?.reset(true);
       app.classList.add('busy'); tex(cur); tex(to);
@@ -317,11 +347,12 @@
       anim(beginTurn(to), 0, 1, () => { cur = to; settle(); if (pending.length) turn(pending.shift()); });
     }
     function setMode(m) {
-      mode = m; document.documentElement.lang = m;
+      mode = m; document.documentElement.lang = m; C.store.set('lang', m);
       document.querySelectorAll('[data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
-      GM?.refresh(); clearTex();
-      if (!busy && !drag && SCREENS.length) settle();
+      applyUiText(); GM?.refresh(); redraw();
     }
+    function applyUiText() { document.querySelectorAll('[data-t]').forEach(el => { el.textContent = UI.name[mode][el.dataset.t]; }); }
+    function redraw() { clearTex(); if (!busy && !drag && SCREENS.length) settle(); }
     function relayout() {
       W = app.clientWidth; H = app.clientHeight;
       DPR = Math.min(C.layout.maxDpr, devicePixelRatio || 1);
@@ -335,10 +366,13 @@
       if (!busy && !drag) settle();
     }
 
-    const isUI = t => t === gcv || t.closest('button,.clang,#ghud,#gbanner');
+    const isUI = t => t === gcv || t.closest('button,.clang,#ghud,#gbanner,#nameDlg');
     document.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) setMode(b.dataset.m); });
     prev.onclick = () => turn('prev'); next.onclick = () => turn('next');
-    addEventListener('keydown', e => { if (e.key === 'ArrowRight') turn('next'); if (e.key === 'ArrowLeft') turn('prev'); });
+    addEventListener('keydown', e => {
+      if (e.target.closest?.('input')) return;  // 이름 입력 중엔 페이지 넘김 방지
+      if (e.key === 'ArrowRight') turn('next'); if (e.key === 'ArrowLeft') turn('prev');
+    });
     app.addEventListener('click', e => {
       if (moved) { moved = false; return; }
       if (busy || isUI(e.target) || GM?.isLive()) return;
@@ -370,16 +404,60 @@
       anim(d.T, d.p, complete ? 1 : 0, () => { if (complete) cur = d.to; settle(); });
     }
     app.addEventListener('pointerup', endDrag); app.addEventListener('pointercancel', endDrag);
-    addEventListener('resize', relayout);
-    addEventListener('orientationchange', () => setTimeout(relayout, 180));
-    visualViewport?.addEventListener('resize', relayout);
+    let resizeTimer;  // 주소창/도구막대가 접힐 때 연속으로 오는 크기 이벤트는 마지막 한 번만, 크기가 실제로 바뀐 경우에만 처리
+    const onResize = () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (app.clientWidth !== W || app.clientHeight !== H) relayout(); }, C.layout.resizeDebounceMs); };
+    ['resize', 'orientationchange'].forEach(ev => addEventListener(ev, onResize));
+    visualViewport?.addEventListener('resize', onResize);
+
+    /* ===== 7a. 이름 입력 / 읽어주기 ===== */
+    const dlg = $('nameDlg'), inKo = $('nameKo'), inEn = $('nameEn'), copyBtn = $('nameCopy');
+    const nameVals = () => ({ ko: inKo.value.trim() || BOOK.child.ko, en: inEn.value.trim() || BOOK.child.en });
+    function closeName() { dlg.hidden = true; }
+    function saveName() {
+      const { ko, en } = nameVals();
+      C.store.set('nameKo', ko); C.store.set('nameEn', en);
+      setName(ko, en); personalize();
+      if (BOOK.title?.en) document.title = fill(BOOK.title.en, 'en');
+      if (location.search) history.replaceState(null, '', location.pathname);  // 주소의 ?name= 이 저장한 이름을 덮어쓰지 않게
+      closeName(); redraw();
+    }
+    $('nameOpen').onclick = () => { inKo.value = NAME.ko; inEn.value = NAME.en; dlg.hidden = false; inKo.focus(); };
+    $('nameSave').onclick = saveName; $('nameClose').onclick = closeName;
+    dlg.addEventListener('keydown', e => { if (e.key === 'Enter') saveName(); if (e.key === 'Escape') closeName(); });
+    copyBtn.onclick = async () => {
+      const { ko, en } = nameVals(), url = location.origin + location.pathname + '?' + new URLSearchParams({ name: ko, en });
+      try { await navigator.clipboard.writeText(url); const t = copyBtn.textContent; copyBtn.textContent = UI.name[mode].copied; setTimeout(() => { copyBtn.textContent = t; }, 1500); }
+      catch (_) { navigator.share?.({ url }).catch(() => {}); }
+    };
+    inKo.placeholder = BOOK.child.ko; inEn.placeholder = BOOK.child.en;
+
+    const ttsBtn = $('tts'), hasTTS = 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+    let narrate = false, spokenKey = '';
+    function speakIfNew() {  // 페이지(또는 언어)가 바뀐 경우에만 읽기 시작 — 이미지 로딩/리사이즈로 다시 그릴 때는 끊지 않음
+      if (!narrate) return;
+      const key = curId + '|' + mode; if (key === spokenKey) return; spokenKey = key;
+      speechSynthesis.cancel();
+      const text = SCREENS[cur].ids.map(i => pageText(PAGE_BY_ID[i])).filter(Boolean).join(' ').replace(/\s*\n\s*/g, ' ');
+      if (!text) return;
+      const u = new SpeechSynthesisUtterance(text); u.lang = C.tts.lang[mode]; u.rate = C.tts.rate; u.pitch = C.tts.pitch;
+      u.voice = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-') === u.lang) || null;
+      speechSynthesis.speak(u);
+    }
+    if (hasTTS) {
+      ttsBtn.hidden = false;
+      ttsBtn.onclick = () => {
+        narrate = !narrate; spokenKey = ''; ttsBtn.setAttribute('aria-pressed', narrate);
+        if (narrate) speakIfNew(); else speechSynthesis.cancel();
+      };
+    }
 
     /* ===== 7b. 미니게임 연결 (모듈은 games/*.js, window.BOOK_GAMES 에 등록) ===== */
     function game() {
       return GM ||= window.BOOK_GAMES[C.game.module]({
         canvas: gcv, images: IMGS, gameConfig: GAME, ui: UI.game,
         getView: () => ({ W, H, DPR, layout: LO, lang: mode }),
-        onNext: () => turn('next'), onDirtyScreen: dropTex
+        onNext: () => turn('next'), onDirtyScreen: dropTex,
+        onFirstTouch: () => { introOff = true; dropTex(cur); renderStatic(); }
       });
     }
     function enterGame() {
@@ -388,20 +466,41 @@
       if (!showUI) dropTex(cur);
     }
     function leaveGame() {
-      app.classList.remove('game-live'); app.classList.toggle('ui-off', !showUI);
+      app.classList.remove('game-live'); app.classList.toggle('ui-off', !showUI); introOff = false;
       GM?.unmount(cur);
     }
 
     /* ===== 8. 부팅 (이미지·폰트 로드 후 시작) ===== */
     if (BOOK.title?.en) document.title = fill(BOOK.title.en, 'en');
-    setMode(C.defaultLang);
-    const imgsReady = Promise.all(Object.entries(ASSET).map(([k, src]) => new Promise(r => {
-      const im = new Image(); im.onload = () => { IMGS[k] = im; r(); }; im.onerror = r; im.src = src;
-    })));
-    const fontReady = document.fonts?.load
-      ? Promise.all(['700 24px', '400 20px'].map(f => document.fonts.load(f + ' "' + TH.fontName + '"')).concat(document.fonts.ready)).catch(() => {})
-      : Promise.resolve();
-    imgsReady.then(relayout);
-    Promise.all([imgsReady, fontReady]).then(relayout);
+    setMode(mode);
+    if ('serviceWorker' in navigator && C.version !== 'dev') navigator.serviceWorker.register('sw.js?v=' + C.version).catch(() => {});
+
+    /* 이미지: 시작에 필요한 것만 먼저 받고, 나머지는 보는 위치 앞쪽부터 이어서 받음 */
+    const pageKeys = p => p.type === 'story' ? [SPREAD_BY_ID[p.spread].image] : p.type === 'game' ? ['gbg', 'brush', ...GAME.monsters.map(m => m.key)] : [p.image];
+    const screenKeys = si => SCREENS[si] ? SCREENS[si].ids.flatMap(i => pageKeys(PAGE_BY_ID[i])) : [];
+    const loading = {};
+    const loadAsset = k => loading[k] ||= withRetry(() => new Promise((ok, fail) => {
+      const im = new Image();
+      im.onload = () => { IMGS[k] = im; onAsset(k); ok(); }; im.onerror = () => fail(new Error(k));
+      im.src = ASSET[k] + '?v=' + C.version;
+    })).catch(() => { delete loading[k]; });  // 끝내 실패하면 기록을 지워서 나중에(페이지 이동/온라인 복귀 시) 다시 시도
+    function onAsset(k) {  // 늦게 도착한 이미지가 지금/이웃 화면에 쓰이면 다시 그림
+      if (!SCREENS.length) return;
+      if ([cur - 1, cur, cur + 1].some(i => screenKeys(i).includes(k))) stale = true;
+      if (stale && screenKeys(cur).includes(k) && !busy && !drag) settle();
+    }
+    function prefetch() { for (let i = cur - 1; i <= cur + 2; i++) screenKeys(i).forEach(loadAsset); }
+    const at = Math.max(0, PAGES.findIndex(p => p.id === curId));
+    const critical = Promise.race([  // 시작용 이미지가 늦어도 일정 시간 뒤엔 책을 먼저 열고, 도착하는 대로 채움
+      Promise.all(PAGES.slice(at, at + C.layout.preloadPages).flatMap(pageKeys).map(loadAsset)), sleep(C.retry.startWaitMs)]);
+    addEventListener('online', () => Object.keys(ASSET).filter(k => !IMGS[k]).forEach(loadAsset));
+    const loadRest = async () => { const q = Object.keys(ASSET); await Promise.all([0, 1].map(async () => { while (q.length) await loadAsset(q.shift()); })); };
+
+    /* 폰트: fonts/ 폴더의 파일을 쓰므로 빠름. 준비된 뒤 처음 그리고, 늦으면 도착 후 다시 그림 */
+    const fontText = PAGES.map(p => p.ko + p.en).join('') + JSON.stringify(UI) + '0123456789/–·';
+    const loadFonts = () => Promise.all(['400', '700'].map(w => document.fonts.load(`${w} 24px "${TH.fontName}"`, fontText))).catch(() => {});
+    const fontReady = document.fonts ? Promise.race([loadFonts(), new Promise(r => setTimeout(r, TH.fontTimeoutMs))]) : Promise.resolve();
+    document.fonts?.addEventListener('loadingdone', () => SCREENS.length && redraw());
+    Promise.all([critical, fontReady]).then(() => { relayout(); loadRest(); });
   }
 })();

@@ -471,6 +471,30 @@
         "next": "Next story ›",
         "reset": "Play again"
       }
+    },
+    "name": {
+      "ko": {
+        "title": "아이 이름",
+        "ko": "한국어 이름",
+        "en": "영어 이름",
+        "hint": "이름을 넣으면 동화 속 주인공이 바뀌어요.",
+        "save": "저장",
+        "copy": "이 이름으로 링크 복사",
+        "copied": "복사했어요!",
+        "close": "닫기",
+        "open": "이름 바꾸기"
+      },
+      "en": {
+        "title": "Child's name",
+        "ko": "Korean name",
+        "en": "English name",
+        "hint": "The hero's name changes in the story.",
+        "save": "Save",
+        "copy": "Copy link with this name",
+        "copied": "Copied!",
+        "close": "Close",
+        "open": "Change name"
+      }
     }
   }
 }

@@ -1,12 +1,48 @@
 /* 양치 미니게임 모듈 — 밸런스 수치는 config.js 의 game, 몬스터 좌표는 data/book.json 의 game */
 (() => {
-  const K = window.CONFIG.game, $ = id => document.getElementById(id);
+  const CFG = window.CONFIG, K = CFG.game, $ = id => document.getElementById(id);
   const TAU = Math.PI * 2, rnd = (a, b) => a + Math.random() * (b - a);
 
-  (window.BOOK_GAMES ||= {}).brushing = function ({ canvas: gcv, images: IMGS, gameConfig: GAME, ui: UI, getView, onNext, onDirtyScreen: dropTex }) {
+  (window.BOOK_GAMES ||= {}).brushing = function ({ canvas: gcv, images: IMGS, gameConfig: GAME, ui: UI, getView, onNext, onDirtyScreen: dropTex, onFirstTouch }) {
     const gctx = gcv.getContext('2d');
-    const gcount = $('gcount'), gbanner = $('gbanner'), gmsg = $('gmsg'), gnext = $('gnext'), greset = $('greset');
-    const G = { live: false, mons: [], parts: [], shineT: 0, sweepT: 0, scrubT: 0, bx: 0, by: 0, has: false, press: false, raf: 0, last: 0, done: false };
+    const gsound = $('gsound'), gcount = $('gcount'), gbanner = $('gbanner'), gmsg = $('gmsg'), gnext = $('gnext'), greset = $('greset');
+    const G = { touched: false, live: false, mons: [], parts: [], shineT: 0, sweepT: 0, flashT: 0, raysT: 0, finishT: 0, timeline: [], scrubT: 0, bx: 0, by: 0, has: false, press: false, raf: 0, last: 0, done: false };
+
+    /* ---------- 효과음 (Web Audio 합성 — 별도 파일 없음, 🔊 버튼으로 끄고 켬) ---------- */
+    const SND = K.sound;
+    let ac = null, noise = null, lastSwish = 0;
+    let muted = (CFG.store.get('muted') ?? (SND.default ? '0' : '1')) === '1';
+    const showSoundIcon = () => { gsound.textContent = muted ? '🔇' : '🔊'; };
+    function audio() {  // iOS는 터치 안에서 처음 만들고 resume 해야 소리가 남
+      const A = window.AudioContext || window.webkitAudioContext;
+      if (!ac && A) ac = new A();
+      if (ac?.state === 'suspended') ac.resume();
+      return muted ? null : ac;
+    }
+    function tone(freq, dur, { type = 'sine', vol = 1, slide = 1, delay = 0 } = {}) {
+      const a = audio(); if (!a) return;
+      const t = a.currentTime + delay, o = a.createOscillator(), g = a.createGain();
+      o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(freq * slide, t + dur);
+      g.gain.setValueAtTime(SND.volume * vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+      o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + .02);
+    }
+    function swish() {  // 쓱싹: 필터 잡음
+      const a = audio(), now = performance.now(); if (!a || now - lastSwish < SND.swishGapMs) return; lastSwish = now;
+      if (!noise) { noise = a.createBuffer(1, a.sampleRate * .12, a.sampleRate); noise.getChannelData(0).forEach((_, i, d) => d[i] = Math.random() * 2 - 1); }
+      const src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain(), t = a.currentTime;
+      src.buffer = noise; f.type = 'bandpass'; f.frequency.value = 2200 + Math.random() * 1200; f.Q.value = 1.2;
+      g.gain.setValueAtTime(SND.volume * .55, t); g.gain.exponentialRampToValueAtTime(.001, t + .11);
+      src.connect(f).connect(g).connect(a.destination); src.start(t);
+    }
+    const popSound = () => tone(520, .2, { type: 'triangle', slide: 2.2 });
+    const boom = () => { tone(170, .24, { slide: .35 }); tone(rnd(1400, 2400), .28, { type: 'triangle', vol: .35, slide: 1.3, delay: .05 }); };
+    const doneSound = () => {
+      [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, .5, { type: 'triangle', vol: .8, delay: i * .1 }));
+      [523, 659, 784, 1047].forEach(f => tone(f, 1.1, { vol: .45, delay: .7 }));
+      for (let i = 0; i < 10; i++) tone(rnd(1500, 3000), .3, { type: 'triangle', vol: .3, slide: 1.2, delay: .4 + i * .17 });
+    };
+    gsound.addEventListener('click', () => { muted = !muted; CFG.store.set('muted', muted ? '1' : '0'); showSoundIcon(); if (!muted) { audio(); tone(880, .1); } });
+    showSoundIcon();
 
     const board = () => getView().layout.game;
     const mpos = m => { const g = board(); return { x: g.x + m.cx * g.w, y: g.y + m.cy * g.h, w: m.w * g.w, h: m.h * g.h }; };
@@ -20,7 +56,7 @@
     }
     function resetGame(silent) {
       G.mons = GAME.monsters.map((m, i) => ({ ...m, hp: 1, wob: i * K.monster.wobbleStep, shake: 0, pop: 0, gone: false }));
-      Object.assign(G, { parts: [], shineT: 0, sweepT: 0, done: false, has: false });
+      Object.assign(G, { parts: [], shineT: 0, sweepT: 0, flashT: 0, raysT: 0, finishT: 0, timeline: [], done: false, has: false });
       if (!silent) updateHud();
     }
     resetGame(true);
@@ -63,10 +99,24 @@
       gr.addColorStop(1, 'rgba(255,255,255,0)');
       c.fillStyle = gr; c.fillRect(g.x, g.y, g.w, g.h); c.restore();
     }
+    function drawRays(c, W, H, t) {  // 회전하는 빛줄기
+      if (G.raysT <= 0) return;
+      const a = Math.min(1, G.raysT / K.finish.raysSec), R = Math.hypot(W, H), n = 14;
+      c.save(); c.translate(W / 2, H * .36); c.rotate(t * .35);
+      const gr = c.createRadialGradient(0, 0, 0, 0, 0, R * .85);
+      gr.addColorStop(0, `rgba(255,226,120,${.5 * a})`); gr.addColorStop(1, 'rgba(255,226,120,0)');
+      c.fillStyle = gr;
+      for (let i = 0; i < n; i++) { c.rotate(TAU / n); c.beginPath(); c.moveTo(0, 0); c.lineTo(R * .85, -R * .04); c.lineTo(R * .85, R * .04); c.closePath(); c.fill(); }
+      c.restore();
+    }
+    function drawFlash(c, W, H) {  // 완료 순간 번쩍
+      if (G.flashT <= 0) return;
+      c.fillStyle = `rgba(255,255,255,${.6 * G.flashT / K.finish.flashSec})`; c.fillRect(0, 0, W, H);
+    }
     function drawParts(c, t) {
       for (const p of G.parts) {
         const prog = p.life / p.max, pulse = .65 + .35 * Math.sin(t * 14 + p.phase);
-        c.save(); c.globalAlpha = Math.max(0, (1 - prog) * pulse);
+        c.save(); c.globalAlpha = Math.max(0, p.k === 'c' ? Math.min(1, (1 - prog) * 4) : p.k === 'f' ? Math.pow(1 - prog, 1.3) : (1 - prog) * pulse);
         if (p.k === 'b') {          // 비눗방울
           c.beginPath(); c.arc(p.x, p.y, p.r, 0, TAU); c.fillStyle = 'rgba(255,255,255,.5)'; c.fill();
           c.lineWidth = 1.6; c.strokeStyle = 'rgba(120,175,230,.85)'; c.stroke();
@@ -78,6 +128,20 @@
         } else if (p.k === 't') {   // 반짝 점
           c.fillStyle = '#fff'; c.shadowColor = '#ffe27a'; c.shadowBlur = 12;
           c.beginPath(); c.arc(p.x, p.y, p.r * (1 - prog * .35), 0, TAU); c.fill();
+        } else if (p.k === 'f') {   // 불꽃놀이 불똥 (꼬리 포함)
+          c.strokeStyle = p.hue; c.lineCap = 'round'; c.lineWidth = p.r * 1.4;
+          c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x - p.vx * .07, p.y - p.vy * .07); c.stroke();
+          c.fillStyle = p.hue; c.beginPath(); c.arc(p.x, p.y, p.r * 1.1, 0, TAU); c.fill();
+          c.fillStyle = '#fff'; c.beginPath(); c.arc(p.x, p.y, p.r * .55, 0, TAU); c.fill();
+        } else if (p.k === 'c') {   // 색종이 (팔랑팔랑)
+          c.translate(p.x, p.y); c.rotate(p.rot); c.scale(1, Math.cos(t * 7 + p.phase));
+          c.fillStyle = p.hue; c.fillRect(-p.r, -p.r * .55, p.r * 2, p.r * 1.1);
+        } else if (p.k === 'x') {   // 십자 반짝임
+          const L = p.r * Math.sin(Math.PI * Math.min(1, prog));
+          c.translate(p.x, p.y); c.lineCap = 'round';
+          c.beginPath(); c.moveTo(-L, 0); c.lineTo(L, 0); c.moveTo(0, -L); c.lineTo(0, L);
+          c.moveTo(-L * .5, -L * .5); c.lineTo(L * .5, L * .5); c.moveTo(-L * .5, L * .5); c.lineTo(L * .5, -L * .5);
+          c.strokeStyle = p.hue; c.lineWidth = 5; c.stroke(); c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
         } else {                    // 별
           c.translate(p.x, p.y); c.rotate(p.rot); c.shadowColor = p.hue; c.shadowBlur = 15;
           drawStar(c, p.r * (.78 + pulse * .35)); c.fillStyle = p.hue; c.fill();
@@ -95,14 +159,34 @@
       k, x, y, vx, vy, life: 0, max: k === 'g' ? .85 : rnd(1, 1.75), r, rot: rnd(0, Math.PI), phase: rnd(0, TAU),
       hue: Math.random() < .4 ? '#fff7c2' : Math.random() < .55 ? '#ffe066' : '#d8f6ff'
     });
-    function cleanBurst() {
-      const g = board();
-      sparkle(g.x + g.w / 2, g.y + g.h * .48, Math.min(g.w, g.h) * .09, 0, 0, 'g');
-      for (let i = 0; i < K.finish.burst; i++) {
-        const a = rnd(0, TAU), sp = rnd(45, 285) * .35, k = i % 6 === 0 ? 'g' : i % 2 ? 't' : 's';
-        sparkle(g.x + rnd(.1, .9) * g.w, g.y + rnd(.12, .84) * g.h,
-          k === 'g' ? rnd(16, 34) : k === 's' ? rnd(11, 30) : rnd(3.5, 8.5), Math.cos(a) * sp, Math.sin(a) * sp - 38, k);
+    const PALETTE = ['#fff7c2', '#ffd84d', '#ff9ec7', '#9be7ff', '#b8ffcf', '#d9b8ff'];
+    const BRIGHT = ['#ffb000', '#ff4f9a', '#2ec4ff', '#6be84f', '#b36bff', '#ff6b35'];  // 밝은 배경에서도 보이는 진한 색
+    const pick = (pal = PALETTE) => pal[Math.random() * pal.length | 0];
+    const glint = (x, y, r) => G.parts.push({ k: 'x', x, y, vx: 0, vy: 0, life: 0, max: rnd(.5, .9), r, rot: 0, phase: rnd(0, TAU), hue: pick(BRIGHT) });
+    function firework(x, y, s = 1) {  // 빛 번짐 + 사방으로 퍼지는 불똥 + 별
+      const F = K.finish, { W, H } = getView(), h1 = pick(BRIGHT), h2 = pick(BRIGHT), v = F.sparkSpeed * s * Math.max(.6, Math.min(1.3, Math.min(W, H) / 500));  // 작은 화면에선 작게
+      G.parts.push({ k: 'g', x, y, vx: 0, vy: 0, life: 0, max: .7, r: 34 * s, phase: 0, rot: 0, hue: h1 });
+      for (let i = 0; i < F.sparks; i++) {
+        const a = TAU * i / F.sparks + rnd(-.05, .05), sp = rnd(.55, 1) * v;
+        G.parts.push({ k: 'f', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0, max: rnd(.9, 1.5), r: rnd(2.6, 4.4), phase: rnd(0, TAU), rot: 0, hue: i % 3 ? h1 : h2 });
       }
+      for (let i = 0; i < 8; i++) { const a = TAU * i / 8; sparkle(x, y, rnd(12, 22) * s, Math.cos(a) * v * .35, Math.sin(a) * v * .35); }
+      boom();
+    }
+    function confetti(n, W, H) {
+      for (let i = 0; i < n; i++) {
+        const vy = rnd(160, 300);
+        G.parts.push({ k: 'c', x: rnd(0, W), y: rnd(-H * .15, -10), vx: 0, vy, life: 0, max: (H + 60) / vy, r: rnd(4, 8), rot: rnd(0, TAU), spin: rnd(-6, 6), phase: rnd(0, TAU), hue: pick(BRIGHT) });
+      }
+    }
+    function startFinish() {  // 완료 연출: 번쩍 → 가운데 큰 불꽃 → 연속 불꽃놀이 + 색종이 2차례 + 빛줄기/스윕/반짝임
+      const { W, H } = getView(), F = K.finish;
+      Object.assign(G, { done: true, shineT: F.shineSec, sweepT: F.sweepSec, flashT: F.flashSec, raysT: F.raysSec, finishT: 0 });
+      G.timeline = [{ at: F.confettiWave2Sec, run: () => confetti(F.confetti >> 1, W, H) }];
+      for (let i = 0; i < F.fireworks; i++) G.timeline.push({ at: .15 + i * F.fireworkGapSec + rnd(0, .12), run: () => firework(rnd(.14, .86) * W, rnd(.12, .62) * H, rnd(.85, 1.15)) });
+      G.timeline.sort((a, b) => a.at - b.at);
+      firework(W / 2, H * .36, 1.4); confetti(F.confetti, W, H);
+      doneSound(); navigator.vibrate?.([40, 30, 40, 30, 90]); updateHud();
     }
 
     /* ---------- 게임 로직 ---------- */
@@ -115,12 +199,12 @@
         hit = true; m.shake = 1; m.hp -= dist / (Math.max(p.w, p.h) * S.hpPerPx);
         if (Math.random() < Math.min(1, dist / S.bubbleDist)) bubble(G.bx + rnd(-10, 10), G.by + rnd(-10, 10));
         if (m.hp <= 0) {
-          m.hp = 0; m.pop = 0;
+          m.hp = 0; m.pop = 0; popSound();
           for (let i = 0; i < 9; i++) bubble(p.x, p.y, true);
           sparkle(p.x, p.y, rnd(16, 24), 0, -30);
         }
       }
-      if (hit) G.scrubT = .3;
+      if (hit) { G.scrubT = .3; swish(); }
     }
     function frame(now) {
       if (!G.live) { G.raf = 0; return; }
@@ -136,24 +220,35 @@
       }
       if (G.mons.filter(m => !m.gone).length !== before) updateHud();
 
-      if (G.done && G.shineT > 0) {
-        G.shineT = Math.max(0, G.shineT - dt);
-        if (Math.random() < dt * 16) {
-          const g = board();
-          sparkle(g.x + rnd(.12, .88) * g.w, g.y + rnd(.14, .82) * g.h, rnd(9, 23), rnd(-12, 12), rnd(-44, -18), Math.random() < .7 ? 's' : 't');
+      if (G.done) {
+        const { W, H } = getView();
+        G.finishT += dt; G.flashT = Math.max(0, G.flashT - dt); G.raysT = Math.max(0, G.raysT - dt);
+        while (G.timeline.length && G.timeline[0].at <= G.finishT) G.timeline.shift().run();
+        if (G.shineT > 0) {
+          G.shineT = Math.max(0, G.shineT - dt);
+          if (Math.random() < dt * 34) {
+            const x = rnd(.08, .92) * W, y = rnd(.1, .85) * H, r = Math.random();
+            r < .45 ? sparkle(x, y, rnd(9, 23), rnd(-12, 12), rnd(-44, -18)) : r < .7 ? sparkle(x, y, rnd(3, 8), rnd(-12, 12), rnd(-30, -10), 't') : glint(x, y, rnd(14, 30));
+          }
         }
       }
-      for (const p of G.parts) { p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.k === 'b') p.vy -= 10 * dt; else p.rot += dt * 2; }
+      for (const p of G.parts) {
+        p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt;
+        if (p.k === 'b') p.vy -= 10 * dt;
+        else if (p.k === 'f') { p.vy += 170 * dt; p.vx *= 1 - 1.1 * dt; }                          // 중력 + 공기저항
+        else if (p.k === 'c') { p.vx = Math.sin(p.life * 3 + p.phase) * 55; p.rot += p.spin * dt; }  // 좌우로 흔들리며 낙하
+        else p.rot += dt * 2;
+      }
       G.parts = G.parts.filter(p => p.life < p.max).slice(-K.maxParticles);
 
       if (!G.done && G.mons.every(m => m.gone)) {
-        G.done = true; G.shineT = K.finish.shineSec; G.sweepT = K.finish.sweepSec; cleanBurst(); updateHud();
+        startFinish();
       }
 
       const { W, H, DPR } = getView(), c = gctx;
       c.setTransform(DPR, 0, 0, DPR, 0, 0); c.clearRect(0, 0, W, H);
       G.mons.forEach(m => { if (!m.gone) drawMonster(c, m, t, true); });
-      drawSweep(c, board()); drawParts(c, t);
+      drawRays(c, W, H, t); drawSweep(c, { x: 0, y: 0, w: W, h: H }); drawParts(c, t); drawFlash(c, W, H);
       if (!G.done && G.has && IMGS.brush) {
         const b = GAME.brush, B = K.brush, bh = board().h * B.heightRatio, bw = bh * b.aspect;
         c.save(); c.translate(G.bx, G.by);
@@ -170,7 +265,9 @@
     gcv.addEventListener('pointerdown', e => {
       if (!G.live) return;
       e.preventDefault(); e.stopPropagation();
+      audio();
       if (G.done) return;
+      if (!G.touched) { G.touched = true; onFirstTouch(); }
       try { gcv.setPointerCapture(e.pointerId); } catch (_) {}
       const p = point(e); G.press = G.has = true; G.bx = p.x; G.by = p.y;
       scrub(K.scrub.tapStrength);
@@ -201,7 +298,7 @@
       },
       unmount(si) {
         if (!G.live) return;
-        G.live = false; updateHud();
+        G.live = false; G.touched = false; updateHud();
         gctx.clearRect(0, 0, gcv.width, gcv.height); dropTex(si);
       },
       refresh: updateHud,

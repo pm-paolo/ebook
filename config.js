@@ -3,8 +3,16 @@
    글/이미지/몬스터 좌표는 data/book.json, 이 파일은 "동작 설정"만 담당합니다.
    ========================================================================= */
 window.CONFIG = {
+  version: 'dev',                // 배포 시 build.sh 가 자동으로 바꿔요 (캐시 무효화용)
   dataUrl: 'data/book.json',
   defaultLang: 'ko',
+
+  /* 읽던 페이지·언어·소리 설정을 브라우저에 저장 */
+  store: {
+    prefix: 'toothTown.',
+    get(k) { try { return localStorage.getItem(this.prefix + k); } catch (_) { return null; } },
+    set(k, v) { try { localStorage.setItem(this.prefix + k, v); } catch (_) {} }
+  },
 
   /* 화면에 직접 보이는 시스템 문구 (책 본문/게임 문구는 book.json의 ui) */
   text: {
@@ -20,7 +28,8 @@ window.CONFIG = {
     mute: '#5f5a4f',
     glass: '251,245,234',        // 버튼/라벨 배경 RGB (투명도는 CSS에서 지정)
     shadow: '60,50,30',          // 그림자 RGB
-    fontName: 'Gowun Batang',    // index.html의 Google Fonts 링크와 맞춰 주세요
+    fontTimeoutMs: 3000,         // 폰트가 이 시간 안에 안 오면 일단 시작 (도착하면 자동으로 다시 그림)
+    fontName: 'Gowun Batang',    // index.html 의 @font-face 이름과 맞춰 주세요 (fonts/ 폴더에 직접 포함)
     fontStack: '"Gowun Batang","Noto Serif KR","Nanum Myeongjo","AppleMyungjo","Batang",serif'
   },
 
@@ -28,8 +37,11 @@ window.CONFIG = {
   layout: {
     twoPageMinWidth: 640,        // 이 폭 이상 + 가로형이면 2쪽 펼침
     twoPageMinRatio: 1,          // 가로/세로 비율 기준
+    edgeSample: 0.03,            // 브라우저 바 색 맞춤용: 그림 위·아래 몇 %를 평균낼지
     maxDpr: 2,
-    maxPixels: 3.5e6             // 캔버스 최대 픽셀 수 (넘으면 DPR 자동 하향)
+    maxPixels: 3.5e6,            // 캔버스 최대 픽셀 수 (넘으면 DPR 자동 하향)
+    resizeDebounceMs: 150,       // 주소창/도구막대 변화로 크기 이벤트가 연속될 때 마지막 한 번만 다시 그림
+    preloadPages: 3              // 시작 때 먼저 받는 페이지 수 (나머지 이미지는 뒤에서 이어 받음)
   },
 
   /* 페이지 그림/글자 카드 */
@@ -58,19 +70,37 @@ window.CONFIG = {
     curl: { deg: 14, spreadRadius: 0.2, flatRadius: 0.085, flatRadiusGrow: 0.05, exitGap: 10 }
   },
 
+  /* 불러오기 실패 시 자동 재시도 (간격은 baseMs × 2^횟수) */
+  retry: { max: 3, baseMs: 800, startWaitMs: 8000 },   // startWaitMs: 시작용 이미지 대기 한도 (넘으면 일단 책부터 열기)
+
+  /* 읽어주기 (기기 내장 음성) */
+  tts: { rate: 0.85, pitch: 1.1, lang: { ko: 'ko-KR', en: 'en-US' } },
+
   /* 양치 미니게임 */
   game: {
     module: 'brushing',
     focusX: 'monsters',          // 세로 화면 배경 가로 기준: 'monsters'(몬스터 중심) | 0.5(가운데) 등 0~1 값
-    textMaxW: 680,               // 게임 화면 글자 카드 최대 폭
+    textMaxW: 680,               // 게임 화면 글자 카드 최대 폭 (첫 터치 후 사라짐)
+    sound: { default: true, volume: 0.22, swishGapMs: 110 },   // 효과음(브라우저에서 합성, 파일 없음)
     frameMs: 30,                 // 최소 프레임 간격
     maxDt: 0.05,
-    maxParticles: 180,
+    maxParticles: 900,
     monster: { minScale: 0.62, popScale: 0.3, popSpeed: 2.4, popRise: 34, shakeDecay: 3.5, wobbleStep: 1.7 },
     scrub: { radiusRatio: 0.03, hpPerPx: 1.15, tapStrength: 26, maxStep: 70, bubbleDist: 12 },
     brush: { heightRatio: 0.36, tilt: -0.12, wiggle: 0.09 },
     touchOffset: { x: 0.02, y: 0.09 },   // 손가락에 칫솔이 가리지 않도록 (보드 높이 비율)
-    finish: { shineSec: 4, sweepSec: 1.25, burst: 68 }
+    finish: {                    // 완료 연출 (숫자를 키우면 더 화려해져요)
+      shineSec: 4.5,             // 마무리 반짝임 지속 시간
+      sweepSec: 1.4,             // 화면을 가로지르는 빛 훑기
+      flashSec: 0.35,            // 번쩍
+      raysSec: 2.6,              // 회전하는 빛줄기
+      fireworks: 8,              // 연속 불꽃놀이 횟수
+      fireworkGapSec: 0.3,       // 불꽃 사이 간격
+      sparks: 48,                // 불꽃 1개의 불똥 수
+      sparkSpeed: 320,           // 불똥 퍼지는 속도(px/초)
+      confetti: 110,             // 색종이 수 (1.3초 뒤 절반이 한 번 더)
+      confettiWave2Sec: 1.3
+    }
   }
 };
 

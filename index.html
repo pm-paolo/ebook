@@ -4,14 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#F3EBDC">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="치아마을">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Tooth Town Adventure</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap" rel="stylesheet">
-<script src="config.js"></script>
+<link rel="preload" href="fonts/GowunBatang-Regular.woff2?v=dev" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/GowunBatang-Bold.woff2?v=dev" as="font" type="font/woff2" crossorigin>
+<script src="config.js?v=dev"></script>
 <style>
+@font-face{font-family:'Gowun Batang';font-weight:400;font-display:swap;src:url('fonts/GowunBatang-Regular.woff2?v=dev') format('woff2')}
+@font-face{font-family:'Gowun Batang';font-weight:700;font-display:swap;src:url('fonts/GowunBatang-Bold.woff2?v=dev') format('woff2')}
 /* 색/폰트 변수(--paper --ink --sage --mute --glass --shadow --font)는 config.js에서 주입 */
 html,body{height:100%;margin:0;background:var(--paper);overscroll-behavior:none}
 body{color:var(--ink);font-family:var(--font);overflow:hidden}
@@ -43,14 +48,28 @@ header,nav,.clang{transition:opacity .25s}
 #gcv{z-index:40;pointer-events:none;touch-action:none}
 .game-live #gcv{pointer-events:auto}
 #ghud{position:absolute;z-index:120;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top));display:none;padding:6px 12px;font-size:13px;white-space:nowrap}
-.game-live #ghud{display:block}
+.game-live #ghud{display:flex;align-items:center;gap:8px}
+#ghud button{padding:0 2px;background:none;box-shadow:none;font-size:16px;line-height:1}
 #gbanner{position:absolute;z-index:120;left:50%;top:21%;transform:translateX(-50%);display:none;flex-direction:column;align-items:center;gap:12px;background:rgba(var(--glass),.94);border-radius:22px;padding:16px 22px;text-align:center;box-shadow:0 6px 24px rgba(var(--shadow),.22);font-size:17px;line-height:1.55;font-weight:700}
-#gbanner.show{display:flex}
+#gbanner.show{display:flex;animation:pop .55s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes pop{from{transform:translateX(-50%) scale(.5);opacity:0}to{transform:translateX(-50%) scale(1);opacity:1}}
 #gbanner p{margin:0;white-space:pre-line}
 #gbanner .acts{display:grid;gap:10px}  /* 두 버튼 폭 자동 통일 */
 #gbanner button{min-height:42px;padding:10px 20px;font-size:15px;font-weight:700;line-height:1.2}
 #gnext{background:var(--sage)}
 #greset{background:rgba(34,48,74,.72);color:#fff;border:1.5px solid rgba(255,255,255,.85);backdrop-filter:blur(6px)}
+
+/* 이름 입력 */
+#nameDlg{position:absolute;inset:0;z-index:400;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(62,58,52,.45)}
+#nameDlg[hidden]{display:none}
+#nameDlg .card{width:min(360px,100%);background:var(--paper);border-radius:24px;padding:22px 20px;box-shadow:0 10px 36px rgba(var(--shadow),.35)}
+#nameDlg h2{margin:0 0 4px;font-size:19px}
+#nameDlg p{margin:0 0 14px;font-size:13px;color:var(--mute)}
+#nameDlg label{display:block;margin-bottom:12px;font-size:13px;color:var(--mute)}
+#nameDlg input{display:block;width:100%;box-sizing:border-box;margin-top:5px;padding:11px 14px;font:inherit;font-size:16px;color:var(--ink);background:#fff;border:1.5px solid rgba(62,58,52,.25);border-radius:14px}
+#nameDlg .acts{display:grid;gap:8px;margin-top:6px}
+#nameDlg button{padding:11px 16px;font-size:15px;font-weight:700}
+#nameSave{background:var(--sage)}
 
 #msg{position:absolute;inset:0;z-index:300;display:flex;align-items:center;justify-content:center;text-align:center;padding:28px;font-size:15px;line-height:1.7;color:var(--mute);white-space:pre-line;background:var(--paper)}
 </style>
@@ -61,13 +80,19 @@ header,nav,.clang{transition:opacity .25s}
 <canvas id="gcv"></canvas>
 <div class="sr" id="sr" aria-live="polite"></div>
 <div id="msg">책을 불러오는 중이에요…</div>
-<header><span id="label" class="pill"></span><div><button data-m="ko">한</button><button data-m="en">EN</button></div></header>
-<div class="clang"><span>언어 · Language</span><div><button data-m="ko">한국어</button><button data-m="en">English</button></div></div>
-<div id="ghud" class="pill"><span id="gcount"></span></div>
+<header><span id="label" class="pill"></span><div><button id="tts" aria-pressed="false" aria-label="읽어주기" hidden>🎧</button><button data-m="ko">한</button><button data-m="en">EN</button></div></header>
+<div class="clang"><span>언어 · Language</span><div><button data-m="ko">한국어</button><button data-m="en">English</button></div><div><button id="nameOpen" data-t="open"></button></div></div>
+<div id="ghud" class="pill"><span id="gcount"></span><button id="gsound" aria-label="소리 켜기/끄기"></button></div>
 <div id="gbanner"><p id="gmsg"></p><div class="acts"><button id="gnext"></button><button id="greset"></button></div></div>
+<div id="nameDlg" role="dialog" aria-modal="true" hidden><div class="card">
+<h2 data-t="title"></h2><p data-t="hint"></p>
+<label><span data-t="ko"></span><input id="nameKo" maxlength="8" autocomplete="off"></label>
+<label><span data-t="en"></span><input id="nameEn" maxlength="16" autocomplete="off" autocapitalize="words"></label>
+<div class="acts"><button id="nameSave" data-t="save"></button><button id="nameCopy" data-t="copy"></button><button id="nameClose" data-t="close"></button></div>
+</div></div>
 <nav><button id="prev" aria-label="이전">‹</button><div id="bar"><i></i></div><button id="next" aria-label="다음">›</button></nav>
 </div>
-<script src="games/brushing.js"></script>
-<script src="viewer.js"></script>
+<script src="games/brushing.js?v=dev"></script>
+<script src="viewer.js?v=dev"></script>
 </body>
 </html>
