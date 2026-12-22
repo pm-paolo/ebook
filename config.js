@@ -38,6 +38,7 @@ window.CONFIG = {
     twoPageMinWidth: 640,        // 이 폭 이상 + 가로형이면 2쪽 펼침
     twoPageMinRatio: 1,          // 가로/세로 비율 기준
     edgeSample: 0.03,            // 브라우저 바 색 맞춤용: 그림 위·아래 몇 %를 평균낼지
+    coverAspect: 0.75,           // 표지 이미지 로드 전 기본 비율 (가로/세로)
     maxDpr: 2,
     maxPixels: 3.5e6,            // 캔버스 최대 픽셀 수 (넘으면 DPR 자동 하향)
     resizeDebounceMs: 150,       // 주소창/도구막대 변화로 크기 이벤트가 연속될 때 마지막 한 번만 다시 그림

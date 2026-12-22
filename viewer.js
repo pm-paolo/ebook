@@ -66,7 +66,9 @@
       const ga = ratio('gbg') || GAME.bgAspect;
       let gw = W, gh = W / ga; if (gh < H) { gh = H; gw = H * ga; }
       const gx = Math.max(W - gw, Math.min(0, W / 2 - gameFocusX() * gw));  // 화면을 덮는 범위 안에서 몬스터 쪽으로 이동
-      const center = { x: 0, y: 0, w: W, h: H };  // 1쪽 모드: 화면 전체를 채우고 좌우를 크롭
+      // 1쪽(세로) 모드: 화면 전체를 채우고 좌우를 크롭 / 2쪽(가로) 모드: 한 장짜리 세로 페이지는 비율을 지켜 가운데에 배치
+      const ca = ratio('cover') || C.layout.coverAspect, fitW = H * ca > W, cw = fitW ? W : H * ca, ch = fitW ? W / ca : H;
+      const center = two ? { x: (W - cw) / 2, y: (H - ch) / 2, w: cw, h: ch } : { x: 0, y: 0, w: W, h: H };
       return {
         two, center,
         game: { x: gx, y: (H - gh) / 2, w: gw, h: gh },
