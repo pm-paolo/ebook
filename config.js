@@ -107,6 +107,7 @@ window.CONFIG = {
     monster: { minScale: 0.62, popScale: 0.3, popSpeed: 2.4, popRise: 34, shakeDecay: 3.5, wobbleStep: 1.7 },
     scrub: { radiusRatio: 0.03, hpPerPx: 1.15, tapStrength: 26, maxStep: 70, bubbleDist: 12 },
     brush: { heightRatio: 0.36, tilt: -0.12, wiggle: 0.09 },
+    hint: { show: true, size: 46, amp: 0.28, speed: 4.5, ring: 26 },   // 첫 터치 전 '문질러 보세요' 손가락 안내
     touchOffset: { x: 0.02, y: 0.09 },   // 손가락에 칫솔이 가리지 않도록 (보드 높이 비율)
     finish: {                    // 완료 연출 (숫자를 키우면 더 화려해져요)
       shineSec: 4.5,             // 마무리 반짝임 지속 시간

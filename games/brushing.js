@@ -254,7 +254,7 @@
       const { W, H, DPR } = getView(), c = gctx;
       c.setTransform(DPR, 0, 0, DPR, 0, 0); c.clearRect(0, 0, W, H);
       G.mons.forEach(m => { if (!m.gone) drawMonster(c, m, t, true); });
-      if (K.hint.show && !G.touched && !G.done) drawHint(c, t, W, H);
+      if (K.hint?.show && !G.touched && !G.done) drawHint(c, t, W, H);
       drawRays(c, W, H, t); drawSweep(c, { x: 0, y: 0, w: W, h: H }); drawParts(c, t); drawFlash(c, W, H);
       if (!G.done && G.has) drawBrush(c, G.bx, G.by, Math.sin(t * 30) * K.brush.wiggle * Math.min(1, G.scrubT * 4) + K.brush.tilt, 1);
     }
