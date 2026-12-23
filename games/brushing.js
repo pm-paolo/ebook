@@ -16,6 +16,7 @@
     function audio() {  // iOS는 터치 안에서 처음 만들고 resume 해야 소리가 남
       const A = window.AudioContext || window.webkitAudioContext;
       if (!ac && A) ac = new A();
+      if (!muted) CFG.ensurePlayback?.();   // 무음 스위치가 켜져 있어도 효과음이 나게
       if (ac?.state === 'suspended') ac.resume();
       return muted ? null : ac;
     }
@@ -282,7 +283,7 @@
         if (G.press && d > 5 && Math.random() < .4) bubble(G.bx, G.by);
       } else if (!G.has || mouse) { G.bx = p.x; G.by = p.y; G.has = true; }
     });
-    const release = () => { G.press = false; };
+    const release = () => { G.press = false; audio(); };
     gcv.addEventListener('pointerup', release); gcv.addEventListener('pointercancel', release);
     greset.addEventListener('click', () => { resetGame(); G.last = performance.now(); });
     gnext.addEventListener('click', onNext);

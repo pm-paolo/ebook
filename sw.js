@@ -2,7 +2,7 @@
 const V = new URL(self.location.href).searchParams.get('v') || 'dev';
 const CACHE = 'tooth-town-' + V;
 const CORE = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png']
-  .concat(['config.js', 'viewer.js', 'games/brushing.js', 'data/book.json', 'fonts/GowunBatang-Regular.woff2', 'fonts/GowunBatang-Bold.woff2'].map(u => `${u}?v=${V}`));
+  .concat(['config.js', 'viewer.js', 'tts.js', 'games/brushing.js', 'data/book.json', 'fonts/GowunBatang-Regular.woff2', 'fonts/GowunBatang-Bold.woff2'].map(u => `${u}?v=${V}`));
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(

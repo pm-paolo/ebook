@@ -7,7 +7,7 @@ window.CONFIG = {
   dataUrl: 'data/book.json',
   defaultLang: 'ko',
 
-  /* 읽던 페이지·언어·소리 설정을 브라우저에 저장 */
+  /* 읽던 페이지·언어·소리·음성 설정을 브라우저에 저장 */
   store: {
     prefix: 'toothTown.',
     get(k) { try { return localStorage.getItem(this.prefix + k); } catch (_) { return null; } },
@@ -74,8 +74,23 @@ window.CONFIG = {
   /* 불러오기 실패 시 자동 재시도 (간격은 baseMs × 2^횟수) */
   retry: { max: 3, baseMs: 800, startWaitMs: 8000 },   // startWaitMs: 시작용 이미지 대기 한도 (넘으면 일단 책부터 열기)
 
+  /* 소리: iPhone 무음(벨소리) 스위치가 켜져 있어도 효과음·읽어주기가 나오게 함 (끄려면 false) */
+  audio: { ignoreSilentSwitch: true },
+
   /* 읽어주기 (기기 내장 음성) */
-  tts: { rate: 0.85, pitch: 1.1, lang: { ko: 'ko-KR', en: 'en-US' } },
+  tts: {
+    lang: { ko: 'ko-KR', en: 'en-US' },
+    rates: { slow: 0.72, normal: 0.85, fast: 1.0 }, defaultRate: 'normal',
+    pitch: 1.05, quotePitch: 0.12,                       // 대사(“ ”)는 톤을 살짝 높여서 읽기
+    endRate: { '!': 1.05, '…': 0.92 },                   // 문장 끝 기호별 속도 배율
+    endPitch: { '!': 0.06, '?': 0.1, '…': -0.06 },       // 문장 끝 기호별 톤 보정
+    gap: { '.': 300, '!': 350, '?': 380, '…': 500, '': 200, para: 300 },   // 문장 사이 쉼(ms), para=줄바꿈 추가 쉼
+    voiceHints: {                                        // 자동 음성 선택 점수표 (이름에 포함된 단어, 소문자)
+      best: 'premium|enhanced|neural|natural|sunhi|yuna',
+      good: 'google|siri|injoon|heami|samantha|ava|allison|jenny|aria|zoe',
+      bad: 'compact|novelty|eloquence|whisper|zarvox|trinoids|fred|albert|bells|boing|bubbles|cellos|deranged|hysterical|organ|superstar|wobble'
+    }
+  },
 
   /* 양치 미니게임 */
   game: {
@@ -112,3 +127,17 @@ window.CONFIG = {
   s.setProperty('--mute', t.mute); s.setProperty('--glass', t.glass); s.setProperty('--shadow', t.shadow);
   s.setProperty('--font', t.fontStack);
 })(window.CONFIG.theme);
+
+
+/* 소리를 내기 직전에 호출: 오디오 세션을 '재생(playback)'으로 바꿔 무음 스위치를 무시
+   (Safari 16.4+ 는 audioSession API, 그 이전 iOS는 무음 오디오를 반복 재생하는 방식) */
+(function (C) {
+  const SILENT = 'data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
+  let el;
+  C.ensurePlayback = function () {
+    if (!C.audio.ignoreSilentSwitch) return;
+    try { if (navigator.audioSession) { navigator.audioSession.type = 'playback'; return; } } catch (_) {}
+    if (!el) { el = new Audio(SILENT); el.loop = true; el.setAttribute('playsinline', ''); }
+    if (el.paused) el.play().catch(() => {});
+  };
+})(window.CONFIG);

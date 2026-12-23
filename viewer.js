@@ -29,18 +29,12 @@
     const { assets: ASSET, game: GAME, ui: UI, spreads } = BOOK;
 
     /* ===== 1. 데이터 · 개인화 (이름 + 한국어 조사) ===== */
-    const QS = new URLSearchParams(location.search);
     const jong = n => { const c = n.trim().slice(-1).charCodeAt(0) - 0xAC00; return c >= 0 && c < 11172 ? c % 28 : -1; };
     const josa = (n, pair) => { const j = jong(n), [a, b] = pair.split('/'); return j > 0 && !(pair === '으로/로' && j === 8) ? a : b; };
-    const NAME = {};
-    function setName(ko, en, call) { Object.assign(NAME, { ko, en, call: call || (jong(ko) > 0 ? ko + '이' : ko) }); }
-    setName(QS.get('name') || C.store.get('nameKo') || BOOK.child.ko, QS.get('en') || C.store.get('nameEn') || BOOK.child.en, QS.get('call'));
-    const fill = (t, lang) => !t ? '' : t.replace(/\{n(?::([^}]+))?\}/g, (_, j) =>
-      lang === 'ko' ? NAME.call + (j ? josa(NAME.call, j) : '') : NAME.en);
+    const call = BOOK.child.call || (jong(BOOK.child.ko) > 0 ? BOOK.child.ko + '이' : BOOK.child.ko);  // 호칭: 받침이 있으면 '이'를 붙임
+    const fill = (t, lang) => !t ? '' : t.replace(/\{n(?::([^}]+))?\}/g, (_, j) => lang === 'ko' ? call + (j ? josa(call, j) : '') : BOOK.child.en);
 
-    const PAGES = BOOK.pages.map(p => ({ ...p }));
-    const personalize = () => PAGES.forEach((p, i) => { p.ko = fill(BOOK.pages[i].ko, 'ko'); p.en = fill(BOOK.pages[i].en, 'en'); });
-    personalize();
+    const PAGES = BOOK.pages.map(p => ({ ...p, ko: fill(p.ko, 'ko'), en: fill(p.en, 'en') }));
     const PAGE_BY_ID = Object.fromEntries(PAGES.map(p => [p.id, p]));
     const SPREAD_BY_ID = Object.fromEntries(spreads.map(s => [s.id, s]));
     const STORY = PAGES.filter(p => p.type === 'story');
@@ -353,7 +347,7 @@
       document.querySelectorAll('[data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
       applyUiText(); GM?.refresh(); redraw();
     }
-    function applyUiText() { document.querySelectorAll('[data-t]').forEach(el => { el.textContent = UI.name[mode][el.dataset.t]; }); }
+    function applyUiText() { document.querySelectorAll('[data-t]').forEach(el => { el.textContent = UI.settings[mode][el.dataset.t]; }); }
     function redraw() { clearTex(); if (!busy && !drag && SCREENS.length) settle(); }
     function relayout() {
       W = app.clientWidth; H = app.clientHeight;
@@ -368,7 +362,7 @@
       if (!busy && !drag) settle();
     }
 
-    const isUI = t => t === gcv || t.closest('button,.clang,#ghud,#gbanner,#nameDlg');
+    const isUI = t => t === gcv || t.closest('button,.clang,#ghud,#gbanner,#settingsDlg');
     document.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) setMode(b.dataset.m); });
     prev.onclick = () => turn('prev'); next.onclick = () => turn('next');
     addEventListener('keydown', e => {
@@ -412,45 +406,35 @@
     visualViewport?.addEventListener('resize', onResize);
 
     /* ===== 7a. 이름 입력 / 읽어주기 ===== */
-    const dlg = $('nameDlg'), inKo = $('nameKo'), inEn = $('nameEn'), copyBtn = $('nameCopy');
-    const nameVals = () => ({ ko: inKo.value.trim() || BOOK.child.ko, en: inEn.value.trim() || BOOK.child.en });
-    function closeName() { dlg.hidden = true; }
-    function saveName() {
-      const { ko, en } = nameVals();
-      C.store.set('nameKo', ko); C.store.set('nameEn', en);
-      setName(ko, en); personalize();
-      if (BOOK.title?.en) document.title = fill(BOOK.title.en, 'en');
-      if (location.search) history.replaceState(null, '', location.pathname);  // 주소의 ?name= 이 저장한 이름을 덮어쓰지 않게
-      closeName(); redraw();
-    }
-    $('nameOpen').onclick = () => { inKo.value = NAME.ko; inEn.value = NAME.en; dlg.hidden = false; inKo.focus(); };
-    $('nameSave').onclick = saveName; $('nameClose').onclick = closeName;
-    dlg.addEventListener('keydown', e => { if (e.key === 'Enter') saveName(); if (e.key === 'Escape') closeName(); });
-    copyBtn.onclick = async () => {
-      const { ko, en } = nameVals(), url = location.origin + location.pathname + '?' + new URLSearchParams({ name: ko, en });
-      try { await navigator.clipboard.writeText(url); const t = copyBtn.textContent; copyBtn.textContent = UI.name[mode].copied; setTimeout(() => { copyBtn.textContent = t; }, 1500); }
-      catch (_) { navigator.share?.({ url }).catch(() => {}); }
-    };
-    inKo.placeholder = BOOK.child.ko; inEn.placeholder = BOOK.child.en;
+    const dlg = $('settingsDlg'), ttsVoice = $('ttsVoice'), ttsRate = $('ttsRate');
+    const TTS = window.BookTTS({ cfg: C.tts, store: C.store });
+    const closeSettings = () => { dlg.hidden = true; };
+    function openSettings() { TTS.fillOptions(ttsVoice, ttsRate, mode, UI.settings[mode]); dlg.hidden = false; }
+    function saveVoice() { TTS.save(mode, ttsVoice.value, ttsRate.value); spokenKey = ''; }  // 바꾸면 바로 저장, 다음 페이지부터 새 설정으로 읽음
+    if (TTS.ok) {
+      $('settingsOpen').onclick = $('settingsBtn').onclick = openSettings;
+      ttsVoice.onchange = ttsRate.onchange = saveVoice;
+      $('ttsTest').onclick = () => TTS.speak(UI.settings[mode].sample, mode, { voiceName: ttsVoice.value, rate: Number(ttsRate.value) });  // 터치 안에서 바로 재생 (iOS 필수)
+      $('settingsClose').onclick = closeSettings;
+      dlg.addEventListener('keydown', e => { if (e.key === 'Escape') closeSettings(); });
+      dlg.addEventListener('click', e => { if (e.target === dlg) closeSettings(); });
+    } else { $('settingsBtn').hidden = true; $('settingsOpen').parentElement.hidden = true; }
 
-    const ttsBtn = $('tts'), hasTTS = 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+    const ttsBtn = $('tts');
     let narrate = false, spokenKey = '';
     function speakIfNew() {  // 페이지(또는 언어)가 바뀐 경우에만 읽기 시작 — 이미지 로딩/리사이즈로 다시 그릴 때는 끊지 않음
       if (!narrate) return;
       const key = curId + '|' + mode; if (key === spokenKey) return; spokenKey = key;
-      speechSynthesis.cancel();
-      const text = SCREENS[cur].ids.map(i => pageText(PAGE_BY_ID[i])).filter(Boolean).join(' ').replace(/\s*\n\s*/g, ' ');
-      if (!text) return;
-      const u = new SpeechSynthesisUtterance(text); u.lang = C.tts.lang[mode]; u.rate = C.tts.rate; u.pitch = C.tts.pitch;
-      u.voice = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-') === u.lang) || null;
-      speechSynthesis.speak(u);
+      const text = SCREENS[cur].ids.map(i => pageText(PAGE_BY_ID[i])).filter(Boolean).join('\n');
+      text ? TTS.speak(text, mode) : TTS.stop();
     }
-    if (hasTTS) {
+    if (TTS.ok) {
       ttsBtn.hidden = false;
       ttsBtn.onclick = () => {
         narrate = !narrate; spokenKey = ''; ttsBtn.setAttribute('aria-pressed', narrate);
-        if (narrate) speakIfNew(); else speechSynthesis.cancel();
+        narrate ? speakIfNew() : TTS.stop();
       };
+      document.addEventListener('visibilitychange', () => { if (document.hidden) { TTS.stop(); spokenKey = ''; } });
     }
 
     /* ===== 7b. 미니게임 연결 (모듈은 games/*.js, window.BOOK_GAMES 에 등록) ===== */

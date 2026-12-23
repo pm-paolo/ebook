@@ -472,28 +472,32 @@
         "reset": "Play again"
       }
     },
-    "name": {
+    "settings": {
       "ko": {
-        "title": "아이 이름",
-        "ko": "한국어 이름",
-        "en": "영어 이름",
-        "hint": "이름을 넣으면 동화 속 주인공이 바뀌어요.",
-        "save": "저장",
-        "copy": "이 이름으로 링크 복사",
-        "copied": "복사했어요!",
+        "title": "읽어주기 설정",
+        "voice": "목소리",
+        "speed": "속도",
+        "auto": "자동 (가장 자연스러운 음성)",
+        "slow": "느리게",
+        "normal": "보통",
+        "fast": "빠르게",
+        "test": "미리 듣기",
+        "sample": "안녕, 나는 치아마을 친구야! 오늘도 같이 쓱싹쓱싹 해볼까?",
         "close": "닫기",
-        "open": "이름 바꾸기"
+        "open": "읽어주기 설정"
       },
       "en": {
-        "title": "Child's name",
-        "ko": "Korean name",
-        "en": "English name",
-        "hint": "The hero's name changes in the story.",
-        "save": "Save",
-        "copy": "Copy link with this name",
-        "copied": "Copied!",
+        "title": "Read-aloud settings",
+        "voice": "Voice",
+        "speed": "Speed",
+        "auto": "Auto (most natural voice)",
+        "slow": "Slow",
+        "normal": "Normal",
+        "fast": "Fast",
+        "test": "Preview",
+        "sample": "Hi, I'm your Tooth Town friend! Ready to brush with me today?",
         "close": "Close",
-        "open": "Change name"
+        "open": "Read-aloud settings"
       }
     }
   }
