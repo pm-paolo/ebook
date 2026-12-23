@@ -60,6 +60,11 @@
       })();
     }
     const stop = () => { token++; if (ok) speechSynthesis.cancel(); };
+    function prime() {  // iOS: 첫 터치 안에서 무음 발화를 한 번 해 두면 이후 페이지 넘김 때도 자동으로 읽힘
+      if (!ok) return;
+      window.CONFIG?.ensurePlayback?.();
+      const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u);
+    }
 
     /* 설정창 목록 채우기 / 저장 */
     function fillOptions(voiceSel, rateSel, lang, labels) {
@@ -71,6 +76,6 @@
     }
     function save(lang, voiceName, r) { store.set('voice.' + lang, voiceName); store.set('rate', r); }
 
-    return { ok, speak, stop, fillOptions, save };
+    return { ok, speak, stop, prime, fillOptions, save };
   };
 })();

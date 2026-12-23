@@ -47,9 +47,8 @@ header,nav,.clang{transition:opacity .25s}
 /* 미니게임 */
 #gcv{z-index:40;pointer-events:none;touch-action:none}
 .game-live #gcv{pointer-events:auto}
-#ghud{position:absolute;z-index:120;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top));display:none;padding:6px 12px;font-size:13px;white-space:nowrap}
+#ghud{position:absolute;z-index:120;left:50%;transform:translateX(-50%);top:calc(54px + env(safe-area-inset-top));display:none;padding:6px 12px;font-size:13px;white-space:nowrap}
 .game-live #ghud{display:flex;align-items:center;gap:8px}
-#ghud button{padding:0 2px;background:none;box-shadow:none;font-size:16px;line-height:1}
 #gbanner{position:absolute;z-index:120;left:50%;top:21%;transform:translateX(-50%);display:none;flex-direction:column;align-items:center;gap:12px;background:rgba(var(--glass),.94);border-radius:22px;padding:16px 22px;text-align:center;box-shadow:0 6px 24px rgba(var(--shadow),.22);font-size:17px;line-height:1.55;font-weight:700}
 #gbanner.show{display:flex;animation:pop .55s cubic-bezier(.2,1.4,.4,1) both}
 @keyframes pop{from{transform:translateX(-50%) scale(.5);opacity:0}to{transform:translateX(-50%) scale(1);opacity:1}}
@@ -79,9 +78,9 @@ header,nav,.clang{transition:opacity .25s}
 <canvas id="gcv"></canvas>
 <div class="sr" id="sr" aria-live="polite"></div>
 <div id="msg">책을 불러오는 중이에요…</div>
-<header><span id="label" class="pill"></span><div><button id="tts" aria-pressed="false" aria-label="읽어주기" hidden>🎧</button><button id="settingsBtn" aria-label="설정">⚙️</button><button data-m="ko">한</button><button data-m="en">EN</button></div></header>
+<header><span id="label" class="pill"></span><div><button id="sound" aria-label="소리 켜기/끄기"></button><button id="settingsBtn" aria-label="설정">⚙️</button><button data-m="ko">한</button><button data-m="en">EN</button></div></header>
 <div class="clang"><span>언어 · Language</span><div><button data-m="ko">한국어</button><button data-m="en">English</button></div><div><button id="settingsOpen" data-t="open"></button></div></div>
-<div id="ghud" class="pill"><span id="gcount"></span><button id="gsound" aria-label="소리 켜기/끄기"></button></div>
+<div id="ghud" class="pill"><span id="gcount"></span></div>
 <div id="gbanner"><p id="gmsg"></p><div class="acts"><button id="gnext"></button><button id="greset"></button></div></div>
 <div id="settingsDlg" role="dialog" aria-modal="true" hidden><div class="card">
 <h2 data-t="title"></h2>

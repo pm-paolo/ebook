@@ -165,6 +165,17 @@
       const cw = Math.min(W, C.game.textMaxW);
       drawPageText(ctx, page, { x: (W - cw) / 2, y: 0, w: cw, h: H });
     }
+    const sideProbe = Object.assign(document.createElement('canvas'), { width: 1, height: 8 });
+    function fillSides(ctx, im, r) {  // 가로 화면에서 한 장짜리 세로 페이지의 양옆을 그림 가장자리 색으로 채움
+      if (!im || r.x < 1) return;
+      const x = sideProbe.getContext('2d', { willReadFrequently: true }), sw = Math.max(1, im.naturalWidth * C.layout.edgeSample);
+      [[0, 0, r.x], [im.naturalWidth - sw, r.x + r.w, W - r.x - r.w]].forEach(([sx, dx, dw]) => {
+        x.clearRect(0, 0, 1, 8); x.drawImage(im, sx, 0, sw, im.naturalHeight, 0, 0, 1, 8);
+        const d = x.getImageData(0, 0, 1, 8).data, g = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
+        for (let i = 0; i < 8; i++) g.addColorStop((i + .5) / 8, `rgb(${d[i * 4]},${d[i * 4 + 1]},${d[i * 4 + 2]})`);
+        ctx.fillStyle = g; ctx.fillRect(dx, 0, dw, H);
+      });
+    }
     function drawScreen(si) {
       const s = SCREENS[si], c = document.createElement('canvas'), ps = s.ids.map(i => PAGE_BY_ID[i]);
       c.width = Math.round(W * DPR); c.height = Math.round(H * DPR);
@@ -180,7 +191,10 @@
           ctx.fillStyle = g; ctx.fillRect(x0, 0, w, H);
         });
         drawPageText(ctx, ps[0], LO.left); drawPageText(ctx, ps[1], LO.right);
-      } else { drawPageArt(ctx, ps[0], LO.center); drawPageText(ctx, ps[0], LO.center); }
+      } else {
+        if (LO.two) try { fillSides(ctx, IMGS[ps[0].image], LO.center); } catch (_) {}
+        drawPageArt(ctx, ps[0], LO.center); drawPageText(ctx, ps[0], LO.center);
+      }
       return c;
     }
 
@@ -420,20 +434,24 @@
       dlg.addEventListener('click', e => { if (e.target === dlg) closeSettings(); });
     } else { $('settingsBtn').hidden = true; $('settingsOpen').parentElement.hidden = true; }
 
-    const ttsBtn = $('tts');
-    let narrate = false, spokenKey = '';
+    /* 소리 버튼 하나(🔊/🔇)로 읽어주기 + 게임 효과음을 함께 켜고 끔 */
+    const soundBtn = $('sound');
+    let soundOn = (C.store.get('sound') ?? (C.audio.defaultOn ? '1' : '0')) === '1', spokenKey = '';
+    const renderSound = () => { soundBtn.textContent = soundOn ? '🔊' : '🔇'; soundBtn.setAttribute('aria-pressed', soundOn); };
     function speakIfNew() {  // 페이지(또는 언어)가 바뀐 경우에만 읽기 시작 — 이미지 로딩/리사이즈로 다시 그릴 때는 끊지 않음
-      if (!narrate) return;
+      if (!soundOn) return;
       const key = curId + '|' + mode; if (key === spokenKey) return; spokenKey = key;
       const text = SCREENS[cur].ids.map(i => pageText(PAGE_BY_ID[i])).filter(Boolean).join('\n');
       text ? TTS.speak(text, mode) : TTS.stop();
     }
+    soundBtn.onclick = () => {
+      soundOn = !soundOn; C.store.set('sound', soundOn ? '1' : '0'); renderSound(); spokenKey = '';
+      if (soundOn) { C.ensurePlayback(); speakIfNew(); } else TTS.stop();
+    };
+    renderSound();
     if (TTS.ok) {
-      ttsBtn.hidden = false;
-      ttsBtn.onclick = () => {
-        narrate = !narrate; spokenKey = ''; ttsBtn.setAttribute('aria-pressed', narrate);
-        narrate ? speakIfNew() : TTS.stop();
-      };
+      const prime = () => { if (!soundOn) return; TTS.prime(); ['pointerup', 'click', 'touchend'].forEach(ev => removeEventListener(ev, prime, true)); };
+      ['pointerup', 'click', 'touchend'].forEach(ev => addEventListener(ev, prime, true));
       document.addEventListener('visibilitychange', () => { if (document.hidden) { TTS.stop(); spokenKey = ''; } });
     }
 
@@ -441,17 +459,25 @@
     function game() {
       return GM ||= window.BOOK_GAMES[C.game.module]({
         canvas: gcv, images: IMGS, gameConfig: GAME, ui: UI.game,
-        getView: () => ({ W, H, DPR, layout: LO, lang: mode }),
+        getView: () => ({ W, H, DPR, layout: LO, lang: mode }), isSoundOn: () => soundOn,
         onNext: () => turn('next'), onDirtyScreen: dropTex,
         onFirstTouch: () => { introOff = true; dropTex(cur); renderStatic(); }
       });
     }
+    /* 게임 중 좌우 스와이프로 브라우저 '뒤로가기'가 되는 것을 막음: 기록을 한 칸 쌓아 두고, 뒤로가기가 오면 다시 쌓아 제자리에 머묾 */
+    let backTrap = false, skipPop = false;
+    addEventListener('popstate', () => {
+      if (skipPop) { skipPop = false; return; }
+      if (GM?.isLive()) history.pushState(null, ''); else backTrap = false;  // 게임 밖에서 기록이 소진되면 다음 게임 진입 때 다시 쌓음
+    });
     function enterGame() {
+      if (!backTrap) { history.pushState(null, ''); backTrap = true; }
       app.classList.remove('ui-off'); app.classList.add('game-live');
       game().mount(cur);
       if (!showUI) dropTex(cur);
     }
     function leaveGame() {
+      if (backTrap) { backTrap = false; skipPop = true; history.back(); }  // 쌓아 둔 기록 정리
       app.classList.remove('game-live'); app.classList.toggle('ui-off', !showUI); introOff = false;
       GM?.unmount(cur);
     }

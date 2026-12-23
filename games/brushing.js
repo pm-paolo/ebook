@@ -3,22 +3,21 @@
   const CFG = window.CONFIG, K = CFG.game, $ = id => document.getElementById(id);
   const TAU = Math.PI * 2, rnd = (a, b) => a + Math.random() * (b - a);
 
-  (window.BOOK_GAMES ||= {}).brushing = function ({ canvas: gcv, images: IMGS, gameConfig: GAME, ui: UI, getView, onNext, onDirtyScreen: dropTex, onFirstTouch }) {
+  (window.BOOK_GAMES ||= {}).brushing = function ({ canvas: gcv, images: IMGS, gameConfig: GAME, ui: UI, getView, isSoundOn, onNext, onDirtyScreen: dropTex, onFirstTouch }) {
     const gctx = gcv.getContext('2d');
-    const gsound = $('gsound'), gcount = $('gcount'), gbanner = $('gbanner'), gmsg = $('gmsg'), gnext = $('gnext'), greset = $('greset');
+    const gcount = $('gcount'), gbanner = $('gbanner'), gmsg = $('gmsg'), gnext = $('gnext'), greset = $('greset');
     const G = { touched: false, live: false, mons: [], parts: [], shineT: 0, sweepT: 0, flashT: 0, raysT: 0, finishT: 0, timeline: [], scrubT: 0, bx: 0, by: 0, has: false, press: false, raf: 0, last: 0, done: false };
 
-    /* ---------- 효과음 (Web Audio 합성 — 별도 파일 없음, 🔊 버튼으로 끄고 켬) ---------- */
+    /* ---------- 효과음 (Web Audio 합성 — 별도 파일 없음, 켜고 끄기는 헤더의 🔊/🔇 버튼) ---------- */
     const SND = K.sound;
     let ac = null, noise = null, lastSwish = 0;
-    let muted = (CFG.store.get('muted') ?? (SND.default ? '0' : '1')) === '1';
-    const showSoundIcon = () => { gsound.textContent = muted ? '🔇' : '🔊'; };
     function audio() {  // iOS는 터치 안에서 처음 만들고 resume 해야 소리가 남
+      if (!isSoundOn()) return null;
       const A = window.AudioContext || window.webkitAudioContext;
       if (!ac && A) ac = new A();
-      if (!muted) CFG.ensurePlayback?.();   // 무음 스위치가 켜져 있어도 효과음이 나게
+      CFG.ensurePlayback?.();   // 무음 스위치가 켜져 있어도 효과음이 나게
       if (ac?.state === 'suspended') ac.resume();
-      return muted ? null : ac;
+      return ac;
     }
     function tone(freq, dur, { type = 'sine', vol = 1, slide = 1, delay = 0 } = {}) {
       const a = audio(); if (!a) return;
@@ -42,8 +41,6 @@
       [523, 659, 784, 1047].forEach(f => tone(f, 1.1, { vol: .45, delay: .7 }));
       for (let i = 0; i < 10; i++) tone(rnd(1500, 3000), .3, { type: 'triangle', vol: .3, slide: 1.2, delay: .4 + i * .17 });
     };
-    gsound.addEventListener('click', () => { muted = !muted; CFG.store.set('muted', muted ? '1' : '0'); showSoundIcon(); if (!muted) { audio(); tone(880, .1); } });
-    showSoundIcon();
 
     const board = () => getView().layout.game;
     const mpos = m => { const g = board(); return { x: g.x + m.cx * g.w, y: g.y + m.cy * g.h, w: m.w * g.w, h: m.h * g.h }; };
@@ -113,6 +110,14 @@
     function drawFlash(c, W, H) {  // 완료 순간 번쩍
       if (G.flashT <= 0) return;
       c.fillStyle = `rgba(255,255,255,${.6 * G.flashT / K.finish.flashSec})`; c.fillRect(0, 0, W, H);
+    }
+    function drawHint(c, t, W, H) {  // 첫 터치 전: 화면 가운데에 가까운 몬스터 위에서 손가락이 좌우로 문지르는 안내
+      const h = K.hint, m = G.mons.filter(m => !m.gone).map(mpos).sort((a, b) => Math.hypot(a.x - W / 2, a.y - H / 2) - Math.hypot(b.x - W / 2, b.y - H / 2))[0];
+      if (!m) return;
+      const ph = t * h.speed, x = m.x + Math.sin(ph) * m.w * h.amp, y = m.y + Math.cos(ph * .5) * m.h * .05;
+      c.save(); c.beginPath(); c.arc(x, y, h.ring * (1 + .15 * Math.sin(ph * 2)), 0, TAU);
+      c.fillStyle = 'rgba(255,255,255,.35)'; c.fill(); c.lineWidth = 4; c.strokeStyle = 'rgba(255,255,255,.95)'; c.stroke();
+      c.font = h.size + 'px serif'; c.textAlign = 'center'; c.textBaseline = 'top'; c.fillText('👆', x, y - h.size * .12); c.restore();
     }
     function drawParts(c, t) {
       for (const p of G.parts) {
@@ -249,13 +254,15 @@
       const { W, H, DPR } = getView(), c = gctx;
       c.setTransform(DPR, 0, 0, DPR, 0, 0); c.clearRect(0, 0, W, H);
       G.mons.forEach(m => { if (!m.gone) drawMonster(c, m, t, true); });
+      if (K.hint.show && !G.touched && !G.done) drawHint(c, t, W, H);
       drawRays(c, W, H, t); drawSweep(c, { x: 0, y: 0, w: W, h: H }); drawParts(c, t); drawFlash(c, W, H);
-      if (!G.done && G.has && IMGS.brush) {
-        const b = GAME.brush, B = K.brush, bh = board().h * B.heightRatio, bw = bh * b.aspect;
-        c.save(); c.translate(G.bx, G.by);
-        c.rotate(Math.sin(t * 30) * B.wiggle * Math.min(1, G.scrubT * 4) + B.tilt);
-        c.drawImage(IMGS.brush, -b.ax * bw, -b.ay * bh, bw, bh); c.restore();
-      }
+      if (!G.done && G.has) drawBrush(c, G.bx, G.by, Math.sin(t * 30) * K.brush.wiggle * Math.min(1, G.scrubT * 4) + K.brush.tilt, 1);
+    }
+    function drawBrush(c, x, y, rot, alpha) {
+      if (!IMGS.brush) return;
+      const b = GAME.brush, bh = board().h * K.brush.heightRatio, bw = bh * b.aspect;
+      c.save(); c.globalAlpha = alpha; c.translate(x, y); c.rotate(rot);
+      c.drawImage(IMGS.brush, -b.ax * bw, -b.ay * bh, bw, bh); c.restore();
     }
 
     /* ---------- 입력 ---------- */

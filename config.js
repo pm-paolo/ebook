@@ -75,7 +75,10 @@ window.CONFIG = {
   retry: { max: 3, baseMs: 800, startWaitMs: 8000 },   // startWaitMs: 시작용 이미지 대기 한도 (넘으면 일단 책부터 열기)
 
   /* 소리: iPhone 무음(벨소리) 스위치가 켜져 있어도 효과음·읽어주기가 나오게 함 (끄려면 false) */
-  audio: { ignoreSilentSwitch: true },
+  audio: {
+    defaultOn: true,             // 처음 열 때 소리(읽어주기 + 게임 효과음)를 켤지 — 헤더의 🔊/🔇 버튼 하나로 둘 다 켜고 끔
+    ignoreSilentSwitch: true
+  },
 
   /* 읽어주기 (기기 내장 음성) */
   tts: {
@@ -97,7 +100,7 @@ window.CONFIG = {
     module: 'brushing',
     focusX: 'monsters',          // 세로 화면 배경 가로 기준: 'monsters'(몬스터 중심) | 0.5(가운데) 등 0~1 값
     textMaxW: 680,               // 게임 화면 글자 카드 최대 폭 (첫 터치 후 사라짐)
-    sound: { default: true, volume: 0.22, swishGapMs: 110 },   // 효과음(브라우저에서 합성, 파일 없음)
+    sound: { volume: 0.22, swishGapMs: 110 },   // 효과음(브라우저에서 합성, 파일 없음)
     frameMs: 30,                 // 최소 프레임 간격
     maxDt: 0.05,
     maxParticles: 900,
