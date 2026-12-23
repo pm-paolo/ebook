@@ -4,7 +4,7 @@ const CACHE = 'tooth-town-' + V;
 const CORE = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png']
   .concat(['config.js', 'viewer.js', 'tts.js', 'games/brushing.js', 'data/book.json', 'fonts/GowunBatang-Regular.woff2', 'fonts/GowunBatang-Bold.woff2'].map(u => `${u}?v=${V}`));
 
-self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting())));
+self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => Promise.all(CORE.map(u => c.add(new Request(u, { cache: 'reload' }))))).then(() => self.skipWaiting())));  // 브라우저 HTTP 캐시를 건너뛰고 최신 파일로 저장
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('tooth-town-') && k !== CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim())));
@@ -12,11 +12,9 @@ self.addEventListener('activate', e => e.waitUntil(
 self.addEventListener('fetch', e => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin || req.headers.has('range')) return;
-  const isPage = req.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('index.html');
-  e.respondWith(isPage
-    ? fetch(req).then(r => { const c = r.clone(); caches.open(CACHE).then(x => x.put(req, c)); return r; }).catch(() => caches.match(req).then(r => r || caches.match('index.html')))  // 화면은 네트워크 우선
-    : caches.match(req).then(hit => hit || fetch(req).then(r => {                                                                                                          // 나머지는 캐시 우선 (주소에 버전이 있어 안전)
-        if (r.ok) { const c = r.clone(); caches.open(CACHE).then(x => x.put(req, c)); }
-        return r;
-      })));
+  const heavy = /\.(webp|png|woff2)$/.test(url.pathname);  // 그림·폰트는 캐시 우선(빠름), 코드·글·화면은 네트워크 우선(항상 최신, 오프라인이면 캐시)
+  e.respondWith(heavy
+    ? caches.match(req).then(hit => hit || fetch(req).then(r => { if (r.ok) { const c = r.clone(); caches.open(CACHE).then(x => x.put(req, c)); } return r; }))
+    : fetch(req, { cache: 'no-cache' }).then(r => { const c = r.clone(); if (r.ok) caches.open(CACHE).then(x => x.put(req, c)); return r; })
+        .catch(() => caches.match(req).then(r => r || (req.mode === 'navigate' ? caches.match('index.html') : undefined))));
 });
