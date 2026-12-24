@@ -13,11 +13,15 @@
     let ac = null, brush = null, level = 0, lastFoam = 0;
     function audio() {  // iOS는 터치 안에서 처음 만들고 resume 해야 소리가 남
       if (!isSoundOn()) return null;
+      CFG.ensurePlayback?.();   // 무음 스위치가 켜져 있어도 효과음이 나게 — 엔진을 만들기 *전에* 먼저 설정해야 처음부터 소리가 남
       const A = window.AudioContext || window.webkitAudioContext;
       if (!ac && A) ac = new A();
-      CFG.ensurePlayback?.();   // 무음 스위치가 켜져 있어도 효과음이 나게
-      if (ac?.state === 'suspended') ac.resume();
+      if (ac && ac.state !== 'running') ac.resume().catch(() => {});   // Safari는 suspended 말고 interrupted 상태도 있음
       return ac;
+    }
+    function unlock() {  // 터치 안에서 무음 한 프레임을 재생해 소리 엔진을 확실히 깨움 (iOS)
+      const a = audio(); if (!a) return;
+      const s = a.createBufferSource(); s.buffer = a.createBuffer(1, 1, 22050); s.connect(a.destination); s.start(0);
     }
     function tone(freq, dur, { type = 'sine', vol = 1, slide = 1, delay = 0 } = {}) {
       const a = audio(); if (!a) return;
@@ -297,7 +301,7 @@
     gcv.addEventListener('pointerdown', e => {
       if (!G.live) return;
       e.preventDefault(); e.stopPropagation();
-      audio();
+      unlock();
       if (G.done) return;
       if (!G.touched) { G.touched = true; onFirstTouch(); }
       try { gcv.setPointerCapture(e.pointerId); } catch (_) {}
@@ -315,7 +319,8 @@
         if (G.press && d > 5 && Math.random() < .4) bubble(G.bx, G.by);
       } else if (!G.has || mouse) { G.bx = p.x; G.by = p.y; G.has = true; }
     });
-    const release = () => { G.press = false; level = 0; audio(); };
+    const release = () => { G.press = false; level = 0; unlock(); };
+    gcv.addEventListener('touchend', unlock, { passive: true });
     gcv.addEventListener('pointerup', release); gcv.addEventListener('pointercancel', release);
     greset.addEventListener('click', () => { resetGame(); G.last = performance.now(); });
     gnext.addEventListener('click', onNext);
@@ -334,7 +339,7 @@
         G.live = false; G.touched = false; level = 0; updateBrushSound(0); updateHud();
         gctx.clearRect(0, 0, gcv.width, gcv.height); dropTex(si);
       },
-      refresh: updateHud,
+      refresh: updateHud, unlock,
       drawStaticBoard,
       isLive: () => G.live,
       reset: resetGame

@@ -475,6 +475,9 @@
     }
     soundBtn.onclick = () => { soundOn = !soundOn; C.store.set('sound', soundOn ? '1' : '0'); soundOn ? C.ensurePlayback() : TTS.stop(); renderSound(); redraw(); };
     document.addEventListener('visibilitychange', () => { if (document.hidden) TTS.stop(); });
+    ['pointerup', 'touchend', 'click'].forEach(ev => addEventListener(ev, () => {  // 게임 화면(또는 바로 앞 페이지)에서 누른 터치로 효과음 엔진을 미리 깨움 → 게임 첫 터치부터 소리가 남
+      if (soundOn && [cur, cur + 1].some(i => SCREENS[i]?.kind === 'game')) game().unlock();
+    }, true));
 
     /* ===== 7b. 미니게임 연결 (모듈은 games/*.js, window.BOOK_GAMES 에 등록) ===== */
     function game() {
