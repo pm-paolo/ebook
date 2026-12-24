@@ -100,7 +100,10 @@ window.CONFIG = {
     module: 'brushing',
     focusX: 'monsters',          // 세로 화면 배경 가로 기준: 'monsters'(몬스터 중심) | 0.5(가운데) 등 0~1 값
     textMaxW: 680,               // 게임 화면 글자 카드 최대 폭 (첫 터치 후 사라짐)
-    sound: { volume: 0.22, swishGapMs: 110 },   // 효과음(브라우저에서 합성, 파일 없음)
+    sound: {
+      volume: 0.22,
+      brush: { gain: 3.0, freq: 3400, sweep: 900, q: 0.8, highpass: 1100, grainHz: 24, decay: 7, fullSpeedPx: 26 }   // 칫솔질 소리: 음색(freq/sweep), 거친 정도(grainHz), 잦아드는 속도(decay)
+    },   // 효과음(브라우저에서 합성, 파일 없음)
     frameMs: 30,                 // 최소 프레임 간격
     maxDt: 0.05,
     maxParticles: 900,

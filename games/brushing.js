@@ -10,7 +10,7 @@
 
     /* ---------- 효과음 (Web Audio 합성 — 별도 파일 없음, 켜고 끄기는 헤더의 🔊/🔇 버튼) ---------- */
     const SND = K.sound;
-    let ac = null, noise = null, lastSwish = 0;
+    let ac = null, brush = null, level = 0, lastFoam = 0;
     function audio() {  // iOS는 터치 안에서 처음 만들고 resume 해야 소리가 남
       if (!isSoundOn()) return null;
       const A = window.AudioContext || window.webkitAudioContext;
@@ -26,13 +26,37 @@
       g.gain.setValueAtTime(SND.volume * vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
       o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + .02);
     }
-    function swish() {  // 쓱싹: 필터 잡음
-      const a = audio(), now = performance.now(); if (!a || now - lastSwish < SND.swishGapMs) return; lastSwish = now;
-      if (!noise) { noise = a.createBuffer(1, a.sampleRate * .12, a.sampleRate); noise.getChannelData(0).forEach((_, i, d) => d[i] = Math.random() * 2 - 1); }
-      const src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain(), t = a.currentTime;
-      src.buffer = noise; f.type = 'bandpass'; f.frequency.value = 2200 + Math.random() * 1200; f.Q.value = 1.2;
-      g.gain.setValueAtTime(SND.volume * .55, t); g.gain.exponentialRampToValueAtTime(.001, t + .11);
-      src.connect(f).connect(g).connect(a.destination); src.start(t);
+    /* 칫솔질 소리: 끊기지 않는 솔 긁는 잡음을 계속 틀어 두고, 문지르는 세기(level)로 크기를, 움직이는 방향으로 음색을 바꿈 → 쓱-싹 */
+    function brushNode(a) {
+      if (brush) return brush;
+      const B = SND.brush, buf = a.createBuffer(1, a.sampleRate * 1.5, a.sampleRate);
+      buf.getChannelData(0).forEach((_, i, d) => d[i] = Math.random() * 2 - 1);
+      const src = a.createBufferSource(), bp = a.createBiquadFilter(), hp = a.createBiquadFilter(), grain = a.createGain(), out = a.createGain();
+      src.buffer = buf; src.loop = true;
+      bp.type = 'bandpass'; bp.frequency.value = B.freq; bp.Q.value = B.q;
+      hp.type = 'highpass'; hp.frequency.value = B.highpass;
+      grain.gain.value = .65; out.gain.value = 0;
+      const lfo = a.createOscillator(), depth = a.createGain();  // 솔이 하나하나 긁히는 듯한 거친 질감
+      lfo.type = 'sawtooth'; lfo.frequency.value = B.grainHz; depth.gain.value = .35; lfo.connect(depth).connect(grain.gain);
+      src.connect(bp).connect(hp).connect(grain).connect(out).connect(a.destination);
+      src.start(); lfo.start();
+      return brush = { bp, out };
+    }
+    function moveSfx(dx, d) {  // 누르고 움직이는 동안: 빠를수록 크게, 방향에 따라 음색 변화
+      const a = audio(); if (!a) return;
+      const B = SND.brush; brushNode(a);
+      level = Math.min(1, Math.max(level, d / B.fullSpeedPx));
+      brush.bp.frequency.setTargetAtTime(B.freq + Math.sign(dx) * B.sweep, a.currentTime, .03);
+    }
+    function tap() { const a = audio(); if (a) { brushNode(a); level = Math.max(level, .75); } }  // 솔이 닿는 순간의 사각 소리
+    function updateBrushSound(dt) {
+      if (!brush || !ac) return;
+      level = Math.max(0, level - dt * SND.brush.decay);
+      brush.out.gain.setTargetAtTime(isSoundOn() ? SND.volume * SND.brush.gain * level : 0, ac.currentTime, .04);
+    }
+    function foam() {  // 거품이 뽀글거리는 소리 (가끔)
+      const now = performance.now(); if (now - lastFoam < 140 || Math.random() > .5) return; lastFoam = now;
+      tone(rnd(900, 1900), .07, { vol: .22, slide: 1.6 });
     }
     const popSound = () => tone(520, .2, { type: 'triangle', slide: 2.2 });
     const boom = () => { tone(170, .24, { slide: .35 }); tone(rnd(1400, 2400), .28, { type: 'triangle', vol: .35, slide: 1.3, delay: .05 }); };
@@ -210,14 +234,14 @@
           sparkle(p.x, p.y, rnd(16, 24), 0, -30);
         }
       }
-      if (hit) { G.scrubT = .3; swish(); }
+      if (hit) { G.scrubT = .3; foam(); }
     }
     function frame(now) {
       if (!G.live) { G.raf = 0; return; }
       G.raf = requestAnimationFrame(frame);
       if (now - G.last < K.frameMs) return;
       const dt = Math.min(K.maxDt, (now - G.last) / 1000 || .016), t = now / 1000, M = K.monster;
-      G.last = now; G.scrubT = Math.max(0, G.scrubT - dt); G.sweepT = Math.max(0, G.sweepT - dt);
+      G.last = now; G.scrubT = Math.max(0, G.scrubT - dt); updateBrushSound(dt); G.sweepT = Math.max(0, G.sweepT - dt);
 
       const before = G.mons.filter(m => !m.gone).length;
       for (const m of G.mons) {
@@ -278,7 +302,7 @@
       if (!G.touched) { G.touched = true; onFirstTouch(); }
       try { gcv.setPointerCapture(e.pointerId); } catch (_) {}
       const p = point(e); G.press = G.has = true; G.bx = p.x; G.by = p.y;
-      scrub(K.scrub.tapStrength);
+      scrub(K.scrub.tapStrength); tap();
     });
     gcv.addEventListener('pointermove', e => {
       if (!G.live || G.done) return;
@@ -286,11 +310,12 @@
       const p = point(e), d = Math.hypot(p.x - G.bx, p.y - G.by), mouse = e.pointerType === 'mouse';
       if (G.has && (G.press || mouse)) {
         if (d <= .5) return;
-        G.bx = p.x; G.by = p.y; scrub(Math.min(d, K.scrub.maxStep));
+        const dx = p.x - G.bx;
+        G.bx = p.x; G.by = p.y; scrub(Math.min(d, K.scrub.maxStep)); if (G.press) moveSfx(dx, d);
         if (G.press && d > 5 && Math.random() < .4) bubble(G.bx, G.by);
       } else if (!G.has || mouse) { G.bx = p.x; G.by = p.y; G.has = true; }
     });
-    const release = () => { G.press = false; audio(); };
+    const release = () => { G.press = false; level = 0; audio(); };
     gcv.addEventListener('pointerup', release); gcv.addEventListener('pointercancel', release);
     greset.addEventListener('click', () => { resetGame(); G.last = performance.now(); });
     gnext.addEventListener('click', onNext);
@@ -306,7 +331,7 @@
       },
       unmount(si) {
         if (!G.live) return;
-        G.live = false; G.touched = false; updateHud();
+        G.live = false; G.touched = false; level = 0; updateBrushSound(0); updateHud();
         gctx.clearRect(0, 0, gcv.width, gcv.height); dropTex(si);
       },
       refresh: updateHud,
