@@ -138,15 +138,18 @@
       }
       ctx.restore();
     }
+    const CARDS = {};  // 페이지 id → 글 카드 영역(터치하면 읽어주기)
     function drawPageText(ctx, p, r) {
-      const t = showUI && pageText(p); if (!t) return;
+      const t = showUI && pageText(p); if (!t) { delete CARDS[p.id]; return; }
       const cvr = C.page.cover, S = C.page.story;
       ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = TH.ink;
       if (p.type === 'cover') {
         const fs = Math.max(cvr.minFont, Math.min(cvr.maxFont, r.w / cvr.widthDiv)) * (mode === 'ko' ? 1 : cvr.enScale);
         ctx.font = '600 ' + fs + 'px ' + TH.fontStack;
         let y = r.y + SAFE[0] + cvr.top + fs;
-        wrap(ctx, t, r.w - cvr.sidePad).forEach(l => { glow(ctx, l, r.x + r.w / 2, y); y += fs * cvr.lineHeight; });
+        const cl = wrap(ctx, t, r.w - cvr.sidePad);
+        cl.forEach(l => { glow(ctx, l, r.x + r.w / 2, y); y += fs * cvr.lineHeight; });
+        CARDS[p.id] = { x: r.x, y: r.y + SAFE[0] + cvr.top, w: r.w, h: cl.length * fs * cvr.lineHeight };
         return;
       }
       const fs = Math.max(S.minFont, Math.min(S.maxFont, r.w / S.widthDiv)), lh = fs * S.lineHeight;
@@ -158,6 +161,10 @@
       ctx.fillStyle = S.bg; rr(ctx, r.x + m, cy, r.w - 2 * m, ch, S.radius); ctx.fill(); ctx.restore();
       ctx.fillStyle = TH.ink;
       lines.forEach((l, k) => glow(ctx, l, r.x + r.w / 2, cy + S.textTop + k * lh + lh * S.baseline));
+      CARDS[p.id] = { x: r.x + m, y: cy, w: r.w - 2 * m, h: ch };
+      if (soundOn && TTS.ok && p.type === 'story') {  // 터치하면 읽어준다는 작은 스피커 표시
+        ctx.save(); ctx.font = '14px sans-serif'; ctx.textAlign = 'right'; ctx.globalAlpha = .55; ctx.fillText('🔈', r.x + r.w - m - 10, cy + 20); ctx.restore();
+      }
     }
     function drawGameScreen(ctx, page) {
       game().drawStaticBoard(ctx);
@@ -176,10 +183,10 @@
         ctx.fillStyle = g; ctx.fillRect(dx, 0, dw, H);
       });
     }
-    function drawScreen(si) {
+    function drawScreen(si, dpr = DPR) {
       const s = SCREENS[si], c = document.createElement('canvas'), ps = s.ids.map(i => PAGE_BY_ID[i]);
-      c.width = Math.round(W * DPR); c.height = Math.round(H * DPR);
-      const ctx = c.getContext('2d'); ctx.scale(DPR, DPR);
+      c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+      const ctx = c.getContext('2d'); ctx.scale(dpr, dpr);
       ctx.fillStyle = TH.paper; ctx.fillRect(0, 0, W, H);
       if (s.kind === 'game') drawGameScreen(ctx, ps[0]);
       else if (LO.two && s.kind === 'spread') {
@@ -321,7 +328,7 @@
       if (!msg.dataset.err) msg.style.display = 'none';
       sr.textContent = s.ids.map(i => pageText(PAGE_BY_ID[i])).join('\n');
       p0.type === 'game' ? enterGame() : leaveGame();
-      renderStatic(); tint(); speakIfNew();
+      renderStatic(); tint();
     }
     /* 브라우저 상태바/도구막대 영역(페이지가 못 그리는 곳)을 현재 그림의 위·아래 가장자리 색으로 맞춤 */
     const probe = document.createElement('canvas'); probe.width = probe.height = 1;
@@ -330,7 +337,8 @@
         const c = tex(cur).c, h = Math.max(1, Math.round(c.height * C.layout.edgeSample)), x = probe.getContext('2d', { willReadFrequently: true });
         const avg = y => { x.drawImage(c, 0, y, c.width, h, 0, 0, 1, 1); const d = x.getImageData(0, 0, 1, 1).data; return `rgb(${d[0]},${d[1]},${d[2]})`; };
         const top = avg(0), bottom = avg(c.height - h);
-        document.documentElement.style.background = document.body.style.background = `linear-gradient(${top} 50%,${bottom} 50%)`;
+        const r = document.documentElement.style;  // 위쪽 절반은 위 색, 그 아래(화면 밖으로 남는 영역 포함)는 모두 아래 색
+        r.backgroundColor = bottom; r.backgroundImage = `linear-gradient(${top},${top})`; r.backgroundSize = '100% 50%'; r.backgroundRepeat = 'no-repeat'; document.body.style.background = 'none';
         document.querySelector('meta[name=theme-color]').content = top;
       } catch (_) {}
     }
@@ -344,6 +352,7 @@
       })(t0);
     }
     function beginTurn(to) {  // 넘김/드래그 공통 준비
+      TTS.stop();
       if (stale) clearTex();
       if (GM?.isLive()) leaveGame();
       if (to > cur && SCREENS[to].kind === 'game') GM?.reset(true);
@@ -359,9 +368,9 @@
     function setMode(m) {
       mode = m; document.documentElement.lang = m; C.store.set('lang', m);
       document.querySelectorAll('[data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
-      applyUiText(); GM?.refresh(); redraw();
+      applyUiText(); TTS.stop(); GM?.refresh(); redraw();
     }
-    function applyUiText() { document.querySelectorAll('[data-t]').forEach(el => { el.textContent = UI.settings[mode][el.dataset.t]; }); }
+    function applyUiText() { document.querySelectorAll('[data-t]').forEach(el => { el.textContent = UI.settings[mode][el.dataset.t]; }); renderSound(); }
     function redraw() { clearTex(); if (!busy && !drag && SCREENS.length) settle(); }
     function relayout() {
       W = app.clientWidth; H = app.clientHeight;
@@ -376,7 +385,7 @@
       if (!busy && !drag) settle();
     }
 
-    const isUI = t => t === gcv || t.closest('button,.clang,#ghud,#gbanner,#settingsDlg');
+    const isUI = t => t === gcv || t.closest('button,.clang,#ghud,#gbanner,#settingsDlg,#navDlg');
     document.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) setMode(b.dataset.m); });
     prev.onclick = () => turn('prev'); next.onclick = () => turn('next');
     addEventListener('keydown', e => {
@@ -386,6 +395,9 @@
     app.addEventListener('click', e => {
       if (moved) { moved = false; return; }
       if (busy || isUI(e.target) || GM?.isLive()) return;
+      const rc = app.getBoundingClientRect(), px = e.clientX - rc.left, py = e.clientY - rc.top;
+      const hit = SCREENS[cur].ids.find(id => { const k = CARDS[id]; return k && px >= k.x && px <= k.x + k.w && py >= k.y && py <= k.y + k.h; });
+      if (hit) { readPage(hit); return; }
       app.classList.toggle('ui-off'); showUI = !app.classList.contains('ui-off'); clearTex(); renderStatic();
     });
 
@@ -420,40 +432,49 @@
     visualViewport?.addEventListener('resize', onResize);
 
     /* ===== 7a. 이름 입력 / 읽어주기 ===== */
-    const dlg = $('settingsDlg'), ttsVoice = $('ttsVoice'), ttsRate = $('ttsRate');
+    const dlg = $('settingsDlg'), ttsVoice = $('ttsVoice'), ttsRate = $('ttsRate'), navDlg = $('navDlg'), navGrid = $('navGrid');
     const TTS = window.BookTTS({ cfg: C.tts, store: C.store });
     const closeSettings = () => { dlg.hidden = true; };
-    function openSettings() { TTS.fillOptions(ttsVoice, ttsRate, mode, UI.settings[mode]); dlg.hidden = false; }
-    function saveVoice() { TTS.save(mode, ttsVoice.value, ttsRate.value); spokenKey = ''; }  // 바꾸면 바로 저장, 다음 페이지부터 새 설정으로 읽음
+    function openSettings() { if (TTS.ok) TTS.fillOptions(ttsVoice, ttsRate, mode, UI.settings[mode]); dlg.hidden = false; }
+    function saveVoice() { TTS.save(mode, ttsVoice.value, ttsRate.value); }  // 바꾸면 바로 저장
+    $('ttsSec').hidden = !TTS.ok;
+    $('settingsOpen').onclick = $('settingsBtn').onclick = openSettings;
+    $('settingsClose').onclick = closeSettings;
+    dlg.addEventListener('keydown', e => { if (e.key === 'Escape') closeSettings(); });
+    dlg.addEventListener('click', e => { if (e.target === dlg) closeSettings(); });
     if (TTS.ok) {
-      $('settingsOpen').onclick = $('settingsBtn').onclick = openSettings;
       ttsVoice.onchange = ttsRate.onchange = saveVoice;
       $('ttsTest').onclick = () => TTS.speak(UI.settings[mode].sample, mode, { voiceName: ttsVoice.value, rate: Number(ttsRate.value) });  // 터치 안에서 바로 재생 (iOS 필수)
-      $('settingsClose').onclick = closeSettings;
-      dlg.addEventListener('keydown', e => { if (e.key === 'Escape') closeSettings(); });
-      dlg.addEventListener('click', e => { if (e.target === dlg) closeSettings(); });
-    } else { $('settingsBtn').hidden = true; $('settingsOpen').parentElement.hidden = true; }
+    }
 
-    /* 소리 버튼 하나(🔊/🔇)로 읽어주기 + 게임 효과음을 함께 켜고 끔 */
+    /* 페이지 이동: 좌상단 페이지 표시를 누르면 썸네일 목록에서 바로 이동 */
+    function goTo(si) { if (busy || drag || si === cur) return; pending.length = 0; anim(beginTurn(si), 0, 1, () => { cur = si; settle(); }); }
+    function openNav() {
+      const dpr = Math.min(DPR, 200 / W); navGrid.innerHTML = '';
+      SCREENS.forEach((sc, si) => {
+        const b = document.createElement('button'), label = document.createElement('span');
+        label.textContent = pageLabel(sc); b.append(drawScreen(si, dpr), label);
+        if (si === cur) b.setAttribute('aria-current', 'true');
+        b.onclick = () => { navDlg.hidden = true; goTo(si); };
+        navGrid.append(b);
+      });
+      navDlg.hidden = false;
+    }
+    $('label').onclick = openNav; $('navClose').onclick = () => { navDlg.hidden = true; };
+    navDlg.addEventListener('click', e => { if (e.target === navDlg) navDlg.hidden = true; });
+    navDlg.addEventListener('keydown', e => { if (e.key === 'Escape') navDlg.hidden = true; });
+
+    /* 소리(옵션창): 게임 효과음 + 읽어주기 공통 스위치. 읽어주기는 자동이 아니라 글 카드를 터치했을 때만 */
     const soundBtn = $('sound');
-    let soundOn = (C.store.get('sound') ?? (C.audio.defaultOn ? '1' : '0')) === '1', spokenKey = '';
-    const renderSound = () => { soundBtn.textContent = soundOn ? '🔊' : '🔇'; soundBtn.setAttribute('aria-pressed', soundOn); };
-    function speakIfNew() {  // 페이지(또는 언어)가 바뀐 경우에만 읽기 시작 — 이미지 로딩/리사이즈로 다시 그릴 때는 끊지 않음
-      if (!soundOn) return;
-      const key = curId + '|' + mode; if (key === spokenKey) return; spokenKey = key;
-      const text = SCREENS[cur].ids.map(i => pageText(PAGE_BY_ID[i])).filter(Boolean).join('\n');
-      text ? TTS.speak(text, mode) : TTS.stop();
+    let soundOn = (C.store.get('sound') ?? (C.audio.defaultOn ? '1' : '0')) === '1', readingId = '';
+    function renderSound() { soundBtn.textContent = (soundOn ? '🔊 ' : '🔇 ') + UI.settings[mode][soundOn ? 'soundOn' : 'soundOff']; soundBtn.setAttribute('aria-pressed', soundOn); }
+    function readPage(id) {  // 글 카드 터치 → 그 페이지 읽기, 읽는 중에 다시 터치하면 멈춤
+      if (!soundOn || !TTS.ok) return;
+      if (TTS.speaking() && readingId === id) { TTS.stop(); return; }
+      readingId = id; C.ensurePlayback(); TTS.speak(pageText(PAGE_BY_ID[id]), mode);
     }
-    soundBtn.onclick = () => {
-      soundOn = !soundOn; C.store.set('sound', soundOn ? '1' : '0'); renderSound(); spokenKey = '';
-      if (soundOn) { C.ensurePlayback(); speakIfNew(); } else TTS.stop();
-    };
-    renderSound();
-    if (TTS.ok) {
-      const prime = () => { if (!soundOn) return; TTS.prime(); ['pointerup', 'click', 'touchend'].forEach(ev => removeEventListener(ev, prime, true)); };
-      ['pointerup', 'click', 'touchend'].forEach(ev => addEventListener(ev, prime, true));
-      document.addEventListener('visibilitychange', () => { if (document.hidden) { TTS.stop(); spokenKey = ''; } });
-    }
+    soundBtn.onclick = () => { soundOn = !soundOn; C.store.set('sound', soundOn ? '1' : '0'); soundOn ? C.ensurePlayback() : TTS.stop(); renderSound(); redraw(); };
+    document.addEventListener('visibilitychange', () => { if (document.hidden) TTS.stop(); });
 
     /* ===== 7b. 미니게임 연결 (모듈은 games/*.js, window.BOOK_GAMES 에 등록) ===== */
     function game() {

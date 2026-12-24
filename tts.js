@@ -41,15 +41,17 @@
       return out;
     }
 
-    let token = 0;
+    let token = 0, active = false;
     function speak(text, lang, over = {}) {
       if (!ok) return;
       window.CONFIG?.ensurePlayback?.();   // 무음 스위치가 켜져 있어도 소리 나게
+      active = true;
       const my = ++token, list = chunks(text), voice = pick(lang, over.voiceName), base = over.rate || rate();
       if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
       let i = 0;
       (function next() {
-        if (my !== token || i >= list.length) return;
+        if (my !== token) return;
+        if (i >= list.length) { active = false; return; }
         const c = list[i++], u = new SpeechSynthesisUtterance(c.say);
         u.lang = cfg.lang[lang]; if (voice) u.voice = voice;
         u.rate = base * (cfg.endRate[c.e] || 1);
@@ -59,12 +61,8 @@
         speechSynthesis.speak(u);
       })();
     }
-    const stop = () => { token++; if (ok) speechSynthesis.cancel(); };
-    function prime() {  // iOS: 첫 터치 안에서 무음 발화를 한 번 해 두면 이후 페이지 넘김 때도 자동으로 읽힘
-      if (!ok) return;
-      window.CONFIG?.ensurePlayback?.();
-      const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u);
-    }
+    const stop = () => { token++; active = false; if (ok) speechSynthesis.cancel(); };
+    const speaking = () => active;
 
     /* 설정창 목록 채우기 / 저장 */
     function fillOptions(voiceSel, rateSel, lang, labels) {
@@ -76,6 +74,6 @@
     }
     function save(lang, voiceName, r) { store.set('voice.' + lang, voiceName); store.set('rate', r); }
 
-    return { ok, speak, stop, prime, fillOptions, save };
+    return { ok, speak, stop, speaking, fillOptions, save };
   };
 })();

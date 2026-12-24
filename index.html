@@ -60,15 +60,25 @@ header,nav,.clang{transition:opacity .25s}
 
 [hidden]{display:none!important}
 /* 설정창 */
-#settingsDlg{position:absolute;inset:0;z-index:400;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(62,58,52,.45)}
-#settingsDlg .card{width:min(360px,100%);max-height:100%;overflow-y:auto;background:var(--paper);border-radius:24px;padding:22px 20px;box-shadow:0 10px 36px rgba(var(--shadow),.35)}
-#settingsDlg h2{margin:0 0 10px;font-size:19px}
+#settingsDlg,#navDlg{position:absolute;inset:0;z-index:400;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(62,58,52,.45)}
+#settingsDlg .card,#navDlg .card{width:min(360px,100%);max-height:100%;overflow-y:auto;background:var(--paper);border-radius:24px;padding:22px 20px;box-shadow:0 10px 36px rgba(var(--shadow),.35)}
+#settingsDlg h2,#navDlg h2{margin:0 0 10px;font-size:19px}
 #ttsTest{display:block;margin:0 0 6px;padding:9px 16px}
-#settingsDlg label{display:block;margin-bottom:12px;font-size:13px;color:var(--mute)}
-#settingsDlg select{display:block;width:100%;box-sizing:border-box;margin-top:5px;padding:11px 14px;font:inherit;font-size:16px;color:var(--ink);background:#fff;border:1.5px solid rgba(62,58,52,.25);border-radius:14px}
-#settingsDlg .acts{display:grid;gap:8px;margin-top:6px}
-#settingsDlg button{padding:11px 16px;font-size:15px;font-weight:700}
+#settingsDlg label,#navDlg label{display:block;margin-bottom:12px;font-size:13px;color:var(--mute)}
+#settingsDlg select,#navDlg select{display:block;width:100%;box-sizing:border-box;margin-top:5px;padding:11px 14px;font:inherit;font-size:16px;color:var(--ink);background:#fff;border:1.5px solid rgba(62,58,52,.25);border-radius:14px}
+#settingsDlg .acts,#navDlg .acts{display:grid;gap:8px;margin-top:6px}
+#settingsDlg button,#navDlg button{padding:11px 16px;font-size:15px;font-weight:700}
 
+#settingsDlg .row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;font-size:14px;color:var(--mute)}
+#settingsDlg .seg{display:flex;gap:6px}
+#settingsDlg .row button{padding:8px 14px;font-size:14px}
+#navDlg .card{width:min(560px,100%)}
+#navGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px;margin:10px 0}
+#navGrid button{padding:0;border-radius:12px;overflow:hidden;display:flex;flex-direction:column;align-items:stretch;font-size:12px;background:#fff}
+#navGrid canvas{width:100%;display:block}
+#navGrid span{padding:4px 2px;text-align:center}
+#navGrid button[aria-current=true]{outline:3px solid var(--sage);outline-offset:-1px}
+#label::after{content:' ▾';opacity:.5}
 #msg{position:absolute;inset:0;z-index:300;display:flex;align-items:center;justify-content:center;text-align:center;padding:28px;font-size:15px;line-height:1.7;color:var(--mute);white-space:pre-line;background:var(--paper)}
 </style>
 </head>
@@ -78,15 +88,23 @@ header,nav,.clang{transition:opacity .25s}
 <canvas id="gcv"></canvas>
 <div class="sr" id="sr" aria-live="polite"></div>
 <div id="msg">책을 불러오는 중이에요…</div>
-<header><span id="label" class="pill"></span><div><button id="sound" aria-label="소리 켜기/끄기"></button><button id="settingsBtn" aria-label="설정">⚙️</button><button data-m="ko">한</button><button data-m="en">EN</button></div></header>
+<header><button id="label" class="pill" aria-label="페이지 이동"></button><div><button id="settingsBtn" aria-label="옵션">⚙️</button></div></header>
 <div class="clang"><span>언어 · Language</span><div><button data-m="ko">한국어</button><button data-m="en">English</button></div><div><button id="settingsOpen" data-t="open"></button></div></div>
 <div id="ghud" class="pill"><span id="gcount"></span></div>
 <div id="gbanner"><p id="gmsg"></p><div class="acts"><button id="gnext"></button><button id="greset"></button></div></div>
 <div id="settingsDlg" role="dialog" aria-modal="true" hidden><div class="card">
 <h2 data-t="title"></h2>
+<div class="row"><span data-t="sound"></span><button id="sound"></button></div>
+<div class="row"><span data-t="lang"></span><div class="seg"><button data-m="ko">한국어</button><button data-m="en">English</button></div></div>
+<div id="ttsSec">
 <label><span data-t="voice"></span><select id="ttsVoice"></select></label>
 <label><span data-t="speed"></span><select id="ttsRate"></select></label>
-<div class="acts"><button id="ttsTest" data-t="test"></button><button id="settingsClose" data-t="close"></button></div>
+<button id="ttsTest" data-t="test"></button></div>
+<div class="acts"><button id="settingsClose" data-t="close"></button></div>
+</div></div>
+<div id="navDlg" role="dialog" aria-modal="true" hidden><div class="card">
+<h2 data-t="navTitle"></h2><div id="navGrid"></div>
+<div class="acts"><button id="navClose" data-t="close"></button></div>
 </div></div>
 <nav><button id="prev" aria-label="이전">‹</button><div id="bar"><i></i></div><button id="next" aria-label="다음">›</button></nav>
 </div>

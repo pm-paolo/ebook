@@ -474,7 +474,7 @@
     },
     "settings": {
       "ko": {
-        "title": "읽어주기 설정",
+        "title": "옵션",
         "voice": "목소리",
         "speed": "속도",
         "auto": "자동 (가장 자연스러운 음성)",
@@ -484,10 +484,15 @@
         "test": "미리 듣기",
         "sample": "안녕, 나는 치아마을 친구야! 오늘도 같이 쓱싹쓱싹 해볼까?",
         "close": "닫기",
-        "open": "읽어주기 설정"
+        "open": "옵션",
+        "sound": "소리",
+        "soundOn": "켜짐",
+        "soundOff": "꺼짐",
+        "lang": "언어",
+        "navTitle": "페이지 이동"
       },
       "en": {
-        "title": "Read-aloud settings",
+        "title": "Options",
         "voice": "Voice",
         "speed": "Speed",
         "auto": "Auto (most natural voice)",
@@ -497,7 +502,12 @@
         "test": "Preview",
         "sample": "Hi, I'm your Tooth Town friend! Ready to brush with me today?",
         "close": "Close",
-        "open": "Read-aloud settings"
+        "open": "Options",
+        "sound": "Sound",
+        "soundOn": "On",
+        "soundOff": "Off",
+        "lang": "Language",
+        "navTitle": "Go to page"
       }
     }
   }
