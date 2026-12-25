@@ -72,12 +72,12 @@ header,nav,.clang{transition:opacity .25s}
 #settingsDlg .row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;font-size:14px;color:var(--mute)}
 #settingsDlg .seg{display:flex;gap:6px}
 #settingsDlg .row button{padding:8px 14px;font-size:14px}
-#navDlg .card{width:min(560px,100%)}
-#navGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px;margin:10px 0}
-#navGrid button{padding:0;border-radius:12px;overflow:hidden;display:flex;flex-direction:column;align-items:stretch;font-size:12px;background:#fff}
-#navGrid canvas{width:100%;display:block}
-#navGrid span{padding:4px 2px;text-align:center}
-#navGrid button[aria-current=true]{outline:3px solid var(--sage);outline-offset:-1px}
+#navDlg .card{width:min(420px,100%)}
+#navGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px;margin:12px 0}
+#navGrid button{padding:12px 4px;font-size:14px;background:#fff;white-space:normal}
+#navGrid button[aria-current=true]{background:var(--sage);font-weight:700}
+/* 하단 경계: 그림 아래쪽을 흐리게 하면서 화면 밖 배경색(--edge-bottom)으로 자연스럽게 이어 줌 */
+#fade{position:absolute;left:0;right:0;bottom:0;height:calc(84px + env(safe-area-inset-bottom));z-index:45;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--edge-bottom,transparent));-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);-webkit-mask-image:linear-gradient(to bottom,transparent,#000 75%);mask-image:linear-gradient(to bottom,transparent,#000 75%)}
 #label::after{content:' ▾';opacity:.5}
 #msg{position:absolute;inset:0;z-index:300;display:flex;align-items:center;justify-content:center;text-align:center;padding:28px;font-size:15px;line-height:1.7;color:var(--mute);white-space:pre-line;background:var(--paper)}
 </style>
@@ -86,6 +86,7 @@ header,nav,.clang{transition:opacity .25s}
 <div id="app" class="is-cover">
 <canvas id="cv"></canvas>
 <canvas id="gcv"></canvas>
+<div id="fade"></div>
 <div class="sr" id="sr" aria-live="polite"></div>
 <div id="msg">책을 불러오는 중이에요…</div>
 <header><button id="label" class="pill" aria-label="페이지 이동"></button><div><button id="settingsBtn" aria-label="옵션">⚙️</button></div></header>

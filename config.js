@@ -80,6 +80,9 @@ window.CONFIG = {
     ignoreSilentSwitch: true
   },
 
+  /* 화면에 쓰는 아이콘 (이모지) — 한 곳에서 바꿈 */
+  icons: { read: '📖', soundOn: '🔊', soundOff: '🔇' },   // read: 글 카드에 표시되는 '터치하면 읽어줘요' 표시
+
   /* 읽어주기 (기기 내장 음성) */
   tts: {
     lang: { ko: 'ko-KR', en: 'en-US' },

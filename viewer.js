@@ -163,7 +163,7 @@
       lines.forEach((l, k) => glow(ctx, l, r.x + r.w / 2, cy + S.textTop + k * lh + lh * S.baseline));
       CARDS[p.id] = { x: r.x + m, y: cy, w: r.w - 2 * m, h: ch };
       if (soundOn && TTS.ok && p.type === 'story') {  // 터치하면 읽어준다는 작은 스피커 표시
-        ctx.save(); ctx.font = '14px sans-serif'; ctx.textAlign = 'right'; ctx.globalAlpha = .55; ctx.fillText('🔈', r.x + r.w - m - 10, cy + 20); ctx.restore();
+        ctx.save(); ctx.font = '14px sans-serif'; ctx.textAlign = 'right'; ctx.globalAlpha = .55; ctx.fillText(C.icons.read, r.x + r.w - m - 10, cy + 20); ctx.restore();
       }
     }
     function drawGameScreen(ctx, page) {
@@ -183,10 +183,10 @@
         ctx.fillStyle = g; ctx.fillRect(dx, 0, dw, H);
       });
     }
-    function drawScreen(si, dpr = DPR) {
+    function drawScreen(si) {
       const s = SCREENS[si], c = document.createElement('canvas'), ps = s.ids.map(i => PAGE_BY_ID[i]);
-      c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
-      const ctx = c.getContext('2d'); ctx.scale(dpr, dpr);
+      c.width = Math.round(W * DPR); c.height = Math.round(H * DPR);
+      const ctx = c.getContext('2d'); ctx.scale(DPR, DPR);
       ctx.fillStyle = TH.paper; ctx.fillRect(0, 0, W, H);
       if (s.kind === 'game') drawGameScreen(ctx, ps[0]);
       else if (LO.two && s.kind === 'spread') {
@@ -339,6 +339,7 @@
         const top = avg(0), bottom = avg(c.height - h);
         const r = document.documentElement.style;  // 위쪽 절반은 위 색, 그 아래(화면 밖으로 남는 영역 포함)는 모두 아래 색
         r.backgroundColor = bottom; r.backgroundImage = `linear-gradient(${top},${top})`; r.backgroundSize = '100% 50%'; r.backgroundRepeat = 'no-repeat'; document.body.style.background = 'none';
+        r.setProperty('--edge-bottom', bottom);  // 하단 블러 페이드의 끝 색
         document.querySelector('meta[name=theme-color]').content = top;
       } catch (_) {}
     }
@@ -449,11 +450,11 @@
 
     /* 페이지 이동: 좌상단 페이지 표시를 누르면 썸네일 목록에서 바로 이동 */
     function goTo(si) { if (busy || drag || si === cur) return; pending.length = 0; anim(beginTurn(si), 0, 1, () => { cur = si; settle(); }); }
-    function openNav() {
-      const dpr = Math.min(DPR, 200 / W); navGrid.innerHTML = '';
+    function openNav() {  // 페이지 번호만 나열 (표지/속표지/게임은 이름)
+      navGrid.innerHTML = '';
       SCREENS.forEach((sc, si) => {
-        const b = document.createElement('button'), label = document.createElement('span');
-        label.textContent = pageLabel(sc); b.append(drawScreen(si, dpr), label);
+        const p0 = PAGE_BY_ID[sc.ids[0]], b = document.createElement('button');
+        b.textContent = p0.type === 'story' ? sc.ids.map(i => STORY_NO[i]).join('–') : UI.labels[mode][p0.label] || '';
         if (si === cur) b.setAttribute('aria-current', 'true');
         b.onclick = () => { navDlg.hidden = true; goTo(si); };
         navGrid.append(b);
@@ -467,7 +468,7 @@
     /* 소리(옵션창): 게임 효과음 + 읽어주기 공통 스위치. 읽어주기는 자동이 아니라 글 카드를 터치했을 때만 */
     const soundBtn = $('sound');
     let soundOn = (C.store.get('sound') ?? (C.audio.defaultOn ? '1' : '0')) === '1', readingId = '';
-    function renderSound() { soundBtn.textContent = (soundOn ? '🔊 ' : '🔇 ') + UI.settings[mode][soundOn ? 'soundOn' : 'soundOff']; soundBtn.setAttribute('aria-pressed', soundOn); }
+    function renderSound() { soundBtn.textContent = ((soundOn ? C.icons.soundOn : C.icons.soundOff) + ' ') + UI.settings[mode][soundOn ? 'soundOn' : 'soundOff']; soundBtn.setAttribute('aria-pressed', soundOn); }
     function readPage(id) {  // 글 카드 터치 → 그 페이지 읽기, 읽는 중에 다시 터치하면 멈춤
       if (!soundOn || !TTS.ok) return;
       if (TTS.speaking() && readingId === id) { TTS.stop(); return; }
